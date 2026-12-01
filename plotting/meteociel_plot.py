@@ -435,6 +435,37 @@ class MeteocielPlotter:
                 va="bottom",
             )
 
+    @staticmethod
+    def _slice_for_domain(
+        domain: str,
+        lat: np.ndarray,
+        lon: np.ndarray,
+        *arrays: np.ndarray,
+    ):
+        """Crop & optionally stride input fields to the domain bbox for 3-4x faster Cartopy rendering."""
+        if domain == "turkey":
+            lat_b, lon_b, stride = (25.0, 53.0), (12.0, 56.0), 1
+        elif domain == "europe":
+            lat_b, lon_b, stride = (20.0, 82.0), (-74.0, 58.0), 1
+        elif domain == "europe_lcc":
+            lat_b, lon_b, stride = (16.0, 88.0), (-98.0, 98.0), 2
+        else:
+            # nh (Northern Hemisphere): full longitudes with 0.5 deg stride
+            lat_b, lon_b, stride = (15.0, 90.0), (-180.0, 180.0), 2
+
+        lat_idx = np.nonzero((lat >= lat_b[0]) & (lat <= lat_b[1]))[0][::stride]
+        if lon_b[0] <= -179.0 and lon_b[1] >= 179.0:
+            lon_idx = np.arange(0, len(lon), stride)
+            if lon_idx[-1] != len(lon) - 1:
+                lon_idx = np.append(lon_idx, len(lon) - 1)
+        else:
+            lon_idx = np.nonzero((lon >= lon_b[0]) & (lon <= lon_b[1]))[0][::stride]
+
+        sub_lat = lat[lat_idx]
+        sub_lon = lon[lon_idx]
+        sub_arrays = [a[np.ix_(lat_idx, lon_idx)] for a in arrays]
+        return (sub_lat, sub_lon, *sub_arrays)
+
     def plot_z500_mslp(
         self,
         result: BlendedEnsembleResult,
@@ -454,13 +485,16 @@ class MeteocielPlotter:
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
         fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
-        lon2d, lat2d = np.meshgrid(result.lon, result.lat)
+        sub_lat, sub_lon, z500_sub, mslp_sub, z_std_sub, p_std_sub = self._slice_for_domain(
+            domain, result.lat, result.lon, result.z500, result.mslp, result.z500_std, result.mslp_std
+        )
+        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
 
         # Filled Z500 contours
         ax_map.contourf(
             lon2d,
             lat2d,
-            result.z500,
+            z500_sub,
             levels=levels,
             cmap=cmap,
             norm=norm,
@@ -473,7 +507,7 @@ class MeteocielPlotter:
         if show_uncertainty and len(result.active_models) >= 2:
             z_thr = float(cfg.get("uncertainty_z500_std_threshold", 7.5))
             p_thr = float(cfg.get("uncertainty_mslp_std_threshold", 6.5))
-            hi_mask = (result.z500_std >= z_thr) | (result.mslp_std >= p_thr)
+            hi_mask = (z_std_sub >= z_thr) | (p_std_sub >= p_thr)
             self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
 
         # Crisp black coastlines (linewidth=0.9) and country borders
@@ -482,7 +516,7 @@ class MeteocielPlotter:
 
         # Smoothed thick white MSLP isobars
         sigma = float(cfg.get("mslp_gaussian_sigma", 1.2))
-        mslp_smooth = gaussian_filter(np.nan_to_num(result.mslp, nan=1013.25), sigma=sigma)
+        mslp_smooth = gaussian_filter(np.nan_to_num(mslp_sub, nan=1013.25), sigma=sigma)
         p_step = int(dcfg.get("mslp_interval", cfg.get("mslp_interval", 5)))
         p_levels = np.arange(
             int(cfg.get("mslp_min", 935)),
@@ -550,9 +584,12 @@ class MeteocielPlotter:
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
         fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
-        lon2d, lat2d = np.meshgrid(result.lon, result.lat)
+        sub_lat, sub_lon, t850_sub, t_std_sub = self._slice_for_domain(
+            domain, result.lat, result.lon, result.t850, result.t850_std
+        )
+        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
 
-        t850_smooth = gaussian_filter(np.nan_to_num(result.t850, nan=0.0), sigma=0.6)
+        t850_smooth = gaussian_filter(np.nan_to_num(t850_sub, nan=0.0), sigma=0.6)
 
         ax_map.contourf(
             lon2d,
@@ -568,7 +605,7 @@ class MeteocielPlotter:
 
         if show_uncertainty and len(result.active_models) >= 2:
             t_thr = float(cfg.get("uncertainty_t850_std_threshold", 3.8))
-            hi_mask = result.t850_std >= t_thr
+            hi_mask = t_std_sub >= t_thr
             self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
 
         # Crisp black coastlines (linewidth=0.9) and country borders

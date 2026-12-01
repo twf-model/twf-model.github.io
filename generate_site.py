@@ -133,6 +133,9 @@ def main() -> int:
             frames_meta.append(
                 {
                     "hour": h,
+                    "run_hour": run_time.hour,
+                    "run_utc": run_time.strftime("%Y-%m-%d %H:00 UTC"),
+                    "is_current_run": True,
                     "valid_tr_date": format_tr_date(valid_tr),
                     "valid_tr_time": f"{valid_tr.strftime('%H:%M')} {tz_label}",
                     "images": domain_imgs,

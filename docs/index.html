@@ -15,24 +15,29 @@
       --accent: #38bdf8;
       --accent-2: #0284c7;
       --ok: #22c55e;
+      --dot-00z: #a855f7;
+      --dot-06z: #ef4444;
+      --dot-12z: #06b6d4;
+      --dot-18z: #eab308;
+      --dot-old: #facc15;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.45;
+      line-height: 1.4;
       min-height: 100vh;
     }
     header {
       background: var(--panel-2);
       border-bottom: 1px solid var(--border);
-      padding: 12px 20px;
+      padding: 10px 18px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .brand-badge {
@@ -44,9 +49,9 @@
       border-radius: 6px;
       letter-spacing: 0.04em;
     }
-    .brand h1 { font-size: 1.08rem; font-weight: 700; }
-    .brand small { display: block; color: var(--muted); font-size: 0.78rem; }
-    .run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.84rem; }
+    .brand h1 { font-size: 1.05rem; font-weight: 700; }
+    .brand small { display: block; color: var(--muted); font-size: 0.76rem; }
+    .run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.82rem; }
     .pill {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -57,44 +62,29 @@
     .pill.accent { border-color: var(--accent); color: var(--accent); }
     .pill.ok { border-color: var(--ok); color: #86efac; }
 
-    main { max-width: 1180px; margin: 0 auto; padding: 14px 16px 32px; }
-    .domain-bar {
+    main { max-width: 1240px; margin: 0 auto; padding: 12px 14px 28px; }
+    .domain-bar, .toolbar {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 14px;
-      margin-bottom: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .domain-label {
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--muted);
-      margin-right: 4px;
-    }
-    .toolbar {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
-      margin-bottom: 10px;
+      border-radius: 9px;
+      padding: 8px 12px;
+      margin-bottom: 9px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
+    .domain-bar { justify-content: flex-start; }
+    .domain-label { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin-right: 4px; }
     .btn-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     button, .dl-link {
       background: #0f172a;
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 7px 13px;
+      padding: 6px 12px;
       border-radius: 7px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
@@ -102,32 +92,76 @@
     }
     button:hover, .dl-link:hover { border-color: var(--accent); background: #172554; }
     button.active { background: var(--accent-2); border-color: var(--accent); color: #fff; }
-    .slider-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 10px;
+
+    /* Meteociel-style 2-column layout: Left glossy hour list + Right map */
+    .viewer-grid {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 10px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .viewer-grid { grid-template-columns: 1fr; }
+      .hour-sidebar { max-height: 150px !important; display: flex !important; flex-wrap: wrap; gap: 4px; }
+      .hour-item { width: auto !important; }
+    }
+    .hour-sidebar {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      border-radius: 9px;
+      padding: 6px;
+      max-height: 760px;
+      overflow-y: auto;
     }
-    .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
-    .hour-readout {
-      min-width: 82px;
+    .hour-sidebar-title {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
       text-align: center;
-      font-weight: 800;
-      font-size: 1rem;
-      color: var(--accent);
-      background: var(--panel-2);
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
+      padding: 2px 0 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 5px;
+      font-weight: 700;
     }
+    .hour-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 7px;
+      margin-bottom: 2px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.80rem;
+      font-weight: 600;
+      color: var(--text);
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+    }
+    .hour-item:hover { background: #172554; border-color: var(--accent); }
+    .hour-item.active { background: var(--accent-2); border-color: var(--accent); color: #fff; font-weight: 800; }
+
+    .run-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(0, 0, 0, 0.55);
+      box-shadow: inset -2px -2px 3px rgba(0, 0, 0, 0.4), inset 2px 2px 3px rgba(255, 255, 255, 0.45);
+    }
+    .dot-00z { background: var(--dot-00z); }
+    .dot-06z { background: var(--dot-06z); }
+    .dot-12z { background: var(--dot-12z); }
+    .dot-18z { background: var(--dot-18z); }
+    .dot-old { background: var(--dot-old); }
+
+    .map-col { min-width: 0; }
     .map-card {
       background: #000;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 9px;
       overflow: hidden;
       text-align: center;
     }
@@ -135,48 +169,75 @@
     .status-bar {
       background: var(--panel);
       border-top: 1px solid var(--border);
-      padding: 10px 14px;
+      padding: 8px 12px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.84rem;
-    }
-    .hours-grid {
-      margin-top: 10px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
-      gap: 5px;
-    }
-    .h-btn { padding: 5px 4px; font-size: 0.78rem; text-align: center; }
-    .weights-box {
-      margin-top: 10px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
       font-size: 0.82rem;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 9px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .hour-readout {
+      min-width: 76px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 0.96rem;
+      color: var(--accent);
+      background: var(--panel-2);
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .legend-bar {
+      margin-top: 9px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      font-size: 0.80rem;
       color: var(--muted);
     }
-    .weights-list { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
+
+    .weights-box {
+      margin-top: 9px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 0.80rem;
+      color: var(--muted);
+    }
+    .weights-list { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 7px; }
     .w-chip {
       background: var(--panel-2);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 3px 9px;
+      padding: 3px 8px;
       border-radius: 6px;
       font-weight: 600;
     }
     footer {
       text-align: center;
       color: var(--muted);
-      font-size: 0.76rem;
-      margin-top: 18px;
+      font-size: 0.75rem;
+      margin-top: 14px;
       line-height: 1.6;
     }
     .empty-msg { padding: 48px 20px; color: var(--muted); }
@@ -216,28 +277,42 @@
       </div>
     </div>
 
-    <div class="slider-row">
-      <span class="hour-readout" id="hourReadout">+0h</span>
-      <input type="range" id="hourSlider" min="0" max="0" value="0" step="1" />
-      <span id="validTrLabel" style="font-size:0.86rem; color:var(--muted); min-width:190px; text-align:right;">--</span>
-    </div>
+    <div class="viewer-grid">
+      <aside class="hour-sidebar">
+        <div class="hour-sidebar-title">Vade (6h)</div>
+        <div id="hoursList"></div>
+      </aside>
 
-    <div class="map-card">
-      <img id="mapImg" alt="TWF Hava Tahmin Haritası" />
-      <div id="emptyState" class="empty-msg" style="display:none;">
-        Henüz harita verisi üretilmemiş. GitHub Actions iş akışının tamamlanmasını bekleyin.
-      </div>
-      <div class="status-bar">
-        <div id="activeModelsText">Aktif Modeller: --</div>
-        <div style="color:var(--muted);">Klavye: ← / → ile 6'şar saat ilerle | Boşluk: Oynat/Durdur</div>
-      </div>
-    </div>
+      <section class="map-col">
+        <div class="map-card">
+          <img id="mapImg" alt="TWF Hava Tahmin Haritası" />
+          <div id="emptyState" class="empty-msg" style="display:none;">
+            Henüz harita verisi üretilmemiş. GitHub Actions iş akışının tamamlanmasını bekleyin.
+          </div>
+          <div class="status-bar">
+            <div id="activeModelsText">Aktif Modeller: --</div>
+            <div style="color:var(--muted);">Sol listede fareyle gez veya ← / → tuşlarını kullan</div>
+          </div>
+        </div>
 
-    <div class="hours-grid" id="hoursGrid"></div>
+        <div class="slider-row">
+          <span class="hour-readout" id="hourReadout">+0h</span>
+          <input type="range" id="hourSlider" min="0" max="0" value="0" step="1" />
+          <span id="validTrLabel" style="font-size:0.84rem; color:var(--muted); min-width:190px; text-align:right;">--</span>
+        </div>
 
-    <div class="weights-box">
-      <div><strong>Bu Vadedeki Efektif Model Ağırlıkları (Bölgesel Gaussian Ortalaması):</strong></div>
-      <div class="weights-list" id="weightsList"></div>
+        <div class="legend-bar">
+          <span class="legend-item"><span class="run-dot dot-00z"></span> 00Z Run</span>
+          <span class="legend-item"><span class="run-dot dot-12z"></span> 12Z Run</span>
+          <span class="legend-item"><span class="run-dot dot-old"></span> Önceki Run</span>
+          <span style="font-size:0.75rem;">(Otomatik canlı yenileme: 30 sn)</span>
+        </div>
+
+        <div class="weights-box">
+          <div><strong>Bu Vadedeki Efektif Model Ağırlıkları (Bölgesel Gaussian Ortalaması):</strong></div>
+          <div class="weights-list" id="weightsList"></div>
+        </div>
+      </section>
     </div>
 
     <footer>
@@ -252,10 +327,12 @@
     let currentLayer = "z500";
     let currentDomain = "europe";
     let playTimer = null;
+    let lastGenStamp = "";
 
     const mapImg = document.getElementById("mapImg");
     const emptyState = document.getElementById("emptyState");
     const domainBar = document.getElementById("domainBar");
+    const hoursList = document.getElementById("hoursList");
     const hourSlider = document.getElementById("hourSlider");
     const hourReadout = document.getElementById("hourReadout");
     const validTrLabel = document.getElementById("validTrLabel");
@@ -263,18 +340,26 @@
     const consensusPill = document.getElementById("consensusPill");
     const genTime = document.getElementById("genTime");
     const activeModelsText = document.getElementById("activeModelsText");
-    const hoursGrid = document.getElementById("hoursGrid");
     const weightsList = document.getElementById("weightsList");
     const btnZ500 = document.getElementById("btnZ500");
     const btnT850 = document.getElementById("btnT850");
     const btnPlay = document.getElementById("btnPlay");
     const btnDownload = document.getElementById("btnDownload");
 
+    function dotClassForFrame(f, mainRunHour) {
+      if (f.is_current_run === false) return "dot-old";
+      const rh = (f.run_hour !== undefined) ? f.run_hour : mainRunHour;
+      if (rh === 0) return "dot-00z";
+      if (rh === 6) return "dot-06z";
+      if (rh === 12) return "dot-12z";
+      if (rh === 18) return "dot-18z";
+      return "dot-12z";
+    }
+
     function getFrameImg(frame, domain, layer) {
       if (frame.images && frame.images[domain] && frame.images[domain][layer]) {
         return frame.images[domain][layer];
       }
-      // Backward compatibility with legacy single-domain manifest
       return layer === "z500" ? frame.z500_img : frame.t850_img;
     }
 
@@ -294,7 +379,7 @@
       consensusPill.textContent = `Tutarlılık: %${Math.round(f.consensus)}`;
       activeModelsText.textContent = `Aktif Modeller (${f.active_models.length}): ${f.active_models.join(" + ")}`;
 
-      document.querySelectorAll(".h-btn").forEach((b, i) => b.classList.toggle("active", i === currentIdx));
+      document.querySelectorAll(".hour-item").forEach((b, i) => b.classList.toggle("active", i === currentIdx));
       document.querySelectorAll(".d-btn").forEach((b) => b.classList.toggle("active", b.dataset.domain === currentDomain));
 
       weightsList.innerHTML = "";
@@ -343,55 +428,77 @@
     hourSlider.addEventListener("input", (e) => renderFrame(parseInt(e.target.value, 10)));
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowRight") renderFrame(currentIdx + 1);
-      else if (e.key === "ArrowLeft") renderFrame(currentIdx - 1);
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); renderFrame(currentIdx + 1); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); renderFrame(currentIdx - 1); }
       else if (e.key === " ") { e.preventDefault(); togglePlay(); }
     });
 
-    async function init() {
+    function buildUI(m) {
+      manifest = m;
+      runLabel.textContent = manifest.run_label_tr || manifest.run_utc;
+      genTime.textContent = `Güncelleme: ${manifest.generated_at_utc}`;
+      hourSlider.max = manifest.frames.length - 1;
+
+      const domains = manifest.domains && manifest.domains.length
+        ? manifest.domains
+        : [{ key: "europe", label: "Avrupa" }];
+      if (!domains.some((d) => d.key === currentDomain)) currentDomain = domains[0].key;
+
+      // Rebuild domain buttons once
+      domainBar.innerHTML = '<span class="domain-label">🌍 Bölge:</span>';
+      domains.forEach((d) => {
+        const btn = document.createElement("button");
+        btn.className = "d-btn";
+        btn.dataset.domain = d.key;
+        btn.textContent = d.label;
+        btn.addEventListener("click", () => {
+          currentDomain = d.key;
+          renderFrame(currentIdx);
+        });
+        domainBar.appendChild(btn);
+      });
+
+      // Extract default run hour from run_utc ("YYYY-MM-DD HH:00 UTC")
+      let mainRunHour = 12;
+      const match = (manifest.run_utc || "").match(/\s(\d{2}):00/);
+      if (match) mainRunHour = parseInt(match[1], 10);
+
+      // Rebuild Meteociel-style left vertical hour list with colored dots
+      hoursList.innerHTML = "";
+      manifest.frames.forEach((f, i) => {
+        const btn = document.createElement("button");
+        btn.className = "hour-item";
+        const dotCls = dotClassForFrame(f, mainRunHour);
+        btn.innerHTML = `<span class="run-dot ${dotCls}"></span><span>${f.hour}h</span>`;
+        btn.addEventListener("click", () => renderFrame(i));
+        btn.addEventListener("mouseenter", () => { if (!playTimer) renderFrame(i); });
+        hoursList.appendChild(btn);
+      });
+
+      renderFrame(Math.min(currentIdx, manifest.frames.length - 1));
+    }
+
+    async function loadManifest(isPoll = false) {
       try {
         const resp = await fetch("maps/manifest.json?ts=" + Date.now());
         if (!resp.ok) throw new Error("Manifest bulunamadı");
-        manifest = await resp.json();
-        runLabel.textContent = manifest.run_label_tr || manifest.run_utc;
-        genTime.textContent = `Güncelleme: ${manifest.generated_at_utc}`;
-        hourSlider.max = manifest.frames.length - 1;
-
-        const domains = manifest.domains && manifest.domains.length
-          ? manifest.domains
-          : [{ key: "europe", label: "Avrupa" }];
-        currentDomain = domains[0].key;
-
-        domains.forEach((d) => {
-          const btn = document.createElement("button");
-          btn.className = "d-btn";
-          btn.dataset.domain = d.key;
-          btn.textContent = d.label;
-          btn.addEventListener("click", () => {
-            currentDomain = d.key;
-            renderFrame(currentIdx);
-          });
-          domainBar.appendChild(btn);
-        });
-
-        hoursGrid.innerHTML = "";
-        manifest.frames.forEach((f, i) => {
-          const b = document.createElement("button");
-          b.className = "h-btn";
-          b.textContent = `+${f.hour}h`;
-          b.addEventListener("click", () => renderFrame(i));
-          hoursGrid.appendChild(b);
-        });
-
-        renderFrame(0);
+        const m = await resp.json();
+        if (isPoll && m.generated_at_utc === lastGenStamp) return;
+        lastGenStamp = m.generated_at_utc;
+        mapImg.style.display = "block";
+        emptyState.style.display = "none";
+        buildUI(m);
       } catch (err) {
-        mapImg.style.display = "none";
-        emptyState.style.display = "block";
-        runLabel.textContent = "Veri Bekleniyor";
+        if (!isPoll) {
+          mapImg.style.display = "none";
+          emptyState.style.display = "block";
+          runLabel.textContent = "Veri Bekleniyor";
+        }
       }
     }
 
-    init();
+    loadManifest(false);
+    setInterval(() => loadManifest(true), 30000);
   </script>
 </body>
 </html>
