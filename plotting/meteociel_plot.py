@@ -132,15 +132,18 @@ class MeteocielPlotter:
         extent_m = [float(x) for x in dcfg["extent_m"]]
         return proj, extent_m, dcfg
 
-    def _create_figure_layout(self, proj, extent_m: List[float]):
+    def _create_figure_layout(self, proj, extent_m: List[float], dcfg: Dict[str, Any]):
+        w_px = int(dcfg.get("width_px", self.width_px))
+        h_px = int(dcfg.get("height_px", self.height_px))
+        strip_r = float(dcfg.get("bottom_strip_height_ratio", self.strip_ratio))
         fig = plt.figure(
-            figsize=(self.width_px / self.dpi, self.height_px / self.dpi),
+            figsize=(w_px / self.dpi, h_px / self.dpi),
             dpi=self.dpi,
             facecolor="#ffffff",
         )
         # Main map fills full width & height above bottom white strip with ZERO margins
         ax_map = fig.add_axes(
-            [0.0, self.strip_ratio, 1.0, 1.0 - self.strip_ratio],
+            [0.0, strip_r, 1.0, 1.0 - strip_r],
             projection=proj,
         )
         ax_map.set_extent(extent_m, crs=proj)
@@ -150,7 +153,7 @@ class MeteocielPlotter:
             ax_map.spines["geo"].set_visible(False)
 
         # Bottom white info + discrete colorbar strip
-        ax_strip = fig.add_axes([0.0, 0.0, 1.0, self.strip_ratio])
+        ax_strip = fig.add_axes([0.0, 0.0, 1.0, strip_r])
         ax_strip.set_facecolor("#ffffff")
         ax_strip.set_xlim(0.0, 1.0)
         ax_strip.set_ylim(0.0, 1.0)
@@ -451,8 +454,8 @@ class MeteocielPlotter:
         elif domain == "europe_lcc":
             lat_b, lon_b, stride = (16.0, 88.0), (-98.0, 98.0), 2
         else:
-            # nh (Northern Hemisphere): full longitudes with 0.5 deg stride
-            lat_b, lon_b, stride = (15.0, 90.0), (-180.0, 180.0), 2
+            # nh (Northern Hemisphere): full longitudes down to 5N with 0.5 deg stride
+            lat_b, lon_b, stride = (5.0, 90.0), (-180.0, 180.0), 2
 
         lat_idx = np.nonzero((lat >= lat_b[0]) & (lat <= lat_b[1]))[0][::stride]
         if lon_b[0] <= -179.0 and lon_b[1] >= 179.0:
@@ -484,7 +487,7 @@ class MeteocielPlotter:
         cmap.set_over(cfg.get("over_color", colors[-1]))
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
-        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
         sub_lat, sub_lon, z500_sub, mslp_sub, z_std_sub, p_std_sub = self._slice_for_domain(
             domain, result.lat, result.lon, result.z500, result.mslp, result.z500_std, result.mslp_std
         )
@@ -525,9 +528,9 @@ class MeteocielPlotter:
             hi_mask = (z_std_sub >= z_thr) | (p_std_sub >= p_thr)
             self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
 
-        # Crisp black coastlines (linewidth=0.9) and country borders
-        ax_map.add_feature(self._coastlines, linewidth=0.9, zorder=5)
-        ax_map.add_feature(self._borders, linewidth=0.65, zorder=5)
+        # Crisp black coastlines and country borders
+        ax_map.add_feature(self._coastlines, linewidth=float(dcfg.get("coastline_linewidth", 0.9)), zorder=5)
+        ax_map.add_feature(self._borders, linewidth=float(dcfg.get("border_linewidth", 0.65)), zorder=5)
         p_step = int(dcfg.get("mslp_interval", cfg.get("mslp_interval", 5)))
         p_levels = np.arange(
             int(cfg.get("mslp_min", 935)),
@@ -541,7 +544,7 @@ class MeteocielPlotter:
             mslp_smooth,
             levels=p_levels,
             colors=cfg.get("mslp_color", "#ffffff"),
-            linewidths=float(cfg.get("mslp_linewidth", 2.2)),
+            linewidths=float(dcfg.get("mslp_linewidth", cfg.get("mslp_linewidth", 2.2))),
             transform=ccrs.PlateCarree(),
             zorder=8,
         )
@@ -594,7 +597,7 @@ class MeteocielPlotter:
         cmap.set_over(cfg.get("over_color", colors[-1]))
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
-        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
         sub_lat, sub_lon, t850_sub, t_std_sub = self._slice_for_domain(
             domain, result.lat, result.lon, result.t850, result.t850_std
         )

@@ -4,9 +4,9 @@ system:
   timezone_offset_hours: 3
   timezone_label: "TSİ"
 
-# Northern Hemisphere 0.25 deg common grid (supports Europe, Europe LCC, NH Polar, Turkey)
+# Northern Hemisphere 0.25 deg common grid (supports Europe, Europe LCC, full square NH Polar, Turkey)
 grid:
-  lat_min: 15.0
+  lat_min: 5.0
   lat_max: 90.0
   lon_min: -180.0
   lon_max: 180.0

@@ -22,9 +22,15 @@ domains:
     label_tr: "Kuzey Yarımküre (NH)"
     type: "NorthPolarStereo"
     central_longitude: 0.0
-    extent_m: [-7800000, 7800000, -5082000, 5082000]
-    label_min_dist_m: 1100000.0
+    width_px: 1000
+    height_px: 1000
+    bottom_strip_height_ratio: 0.072
+    extent_m: [-8550000, 8550000, -7935000, 7935000]
+    label_min_dist_m: 1350000.0
     mslp_interval: 5
+    mslp_linewidth: 1.35
+    coastline_linewidth: 0.7
+    border_linewidth: 0.5
 
   turkey:
     label_tr: "Türkiye / D. Akdeniz"
