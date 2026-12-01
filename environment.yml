@@ -1,0 +1,20 @@
+name: meteo_model
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - numpy
+  - xarray
+  - cfgrib
+  - eccodes
+  - netcdf4
+  - scipy
+  - cartopy
+  - matplotlib
+  - ecmwf-opendata
+  - s3fs
+  - requests
+  - streamlit
+  - pyyaml
+  - pillow

@@ -1,0 +1,628 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import cartopy
+import cartopy.crs as ccrs
+import cartopy.feature as cfeature
+import matplotlib
+import matplotlib.patches as mpatches
+import matplotlib.patheffects as patheffects
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import BoundaryNorm, ListedColormap
+from PIL import Image
+from scipy.ndimage import gaussian_filter
+
+from core.blender import BlendedEnsembleResult
+
+matplotlib.use("Agg")
+
+TR_DAYS = [
+    "Pazartesi",
+    "Salı",
+    "Çarşamba",
+    "Perşembe",
+    "Cuma",
+    "Cumartesi",
+    "Pazar",
+]
+
+TR_MONTHS = [
+    "",
+    "Ocak",
+    "Şubat",
+    "Mart",
+    "Nisan",
+    "Mayıs",
+    "Haziran",
+    "Temmuz",
+    "Ağustos",
+    "Eylül",
+    "Ekim",
+    "Kasım",
+    "Aralık",
+]
+
+
+def format_tr_date(dt: datetime) -> str:
+    return f"{TR_DAYS[dt.weekday()]} {dt.day} {TR_MONTHS[dt.month]} {dt.year}"
+
+
+def format_tr_run(dt_utc: datetime) -> str:
+    return f"{dt_utc.day} {TR_MONTHS[dt_utc.month]} {dt_utc.year}"
+
+
+class MeteocielPlotter:
+    """
+    Produces pixel-faithful Meteociel-style European-Atlantic synoptic maps for the
+    TWF Multi-Model Super-Ensemble:
+      - Map 1: Z500 (dam) + MSLP (hPa)
+      - Map 2: 850 hPa Temperature (°C)
+      - Optional uncertainty hatching layer for high inter-model spread zones
+    """
+
+    def __init__(
+        self,
+        styles_config: Dict[str, Any],
+        project_root: Path | str,
+        tz_offset_hours: int = 3,
+        tz_label: str = "TSİ",
+    ) -> None:
+        self.styles = styles_config
+        self.project_root = Path(project_root)
+        self.tz_offset_hours = tz_offset_hours
+        self.tz_label = tz_label
+
+        # Keep Cartopy Natural Earth cache strictly inside project data/
+        cartopy_cache = self.project_root / "data" / "cartopy"
+        cartopy_cache.mkdir(parents=True, exist_ok=True)
+        cartopy.config["data_dir"] = str(cartopy_cache)
+        cartopy.config["pre_existing_data_dir"] = str(cartopy_cache)
+
+        proj_cfg = self.styles.get("projection", {})
+        self.proj = ccrs.Stereographic(
+            central_longitude=float(proj_cfg.get("central_longitude", -3.0)),
+            central_latitude=float(proj_cfg.get("central_latitude", 54.0)),
+        )
+        self.extent_m = [
+            float(x) for x in proj_cfg.get("extent_m", [-3350000, 3250000, -2450000, 1850500])
+        ]
+
+        fig_cfg = self.styles.get("figure", {})
+        self.width_px = int(fig_cfg.get("width_px", 1000))
+        self.height_px = int(fig_cfg.get("height_px", 720))
+        self.dpi = int(fig_cfg.get("dpi", 100))
+        self.strip_ratio = float(fig_cfg.get("bottom_strip_height_ratio", 0.095))
+
+        # Pre-initialize reusable Natural Earth features (50m resolution)
+        self._coastlines = cfeature.NaturalEarthFeature(
+            "physical", "coastline", "50m", facecolor="none", edgecolor="#000000"
+        )
+        self._borders = cfeature.NaturalEarthFeature(
+            "cultural", "admin_0_boundary_lines_land", "50m", facecolor="none", edgecolor="#000000"
+        )
+
+    def _create_figure_layout(self):
+        fig = plt.figure(
+            figsize=(self.width_px / self.dpi, self.height_px / self.dpi),
+            dpi=self.dpi,
+            facecolor="#ffffff",
+        )
+        # Main map fills full width & height above bottom white strip with ZERO margins
+        ax_map = fig.add_axes(
+            [0.0, self.strip_ratio, 1.0, 1.0 - self.strip_ratio],
+            projection=self.proj,
+        )
+        ax_map.set_extent(self.extent_m, crs=self.proj)
+        ax_map.set_aspect("auto")
+        ax_map.set_facecolor("#d9f2ff")
+        if "geo" in ax_map.spines:
+            ax_map.spines["geo"].set_visible(False)
+
+        # Bottom white info + discrete colorbar strip
+        ax_strip = fig.add_axes([0.0, 0.0, 1.0, self.strip_ratio])
+        ax_strip.set_facecolor("#ffffff")
+        ax_strip.set_xlim(0.0, 1.0)
+        ax_strip.set_ylim(0.0, 1.0)
+        ax_strip.axis("off")
+
+        return fig, ax_map, ax_strip
+
+    def _draw_meteociel_contour_labels(
+        self,
+        ax_map,
+        cs,
+        min_dist_m: float = 560_000.0,
+        per_segment_max: int = 3,
+        fontsize: float = 8.8,
+        stroke_width: float = 2.8,
+        zorder: int = 12,
+    ) -> None:
+        """
+        Place upright Meteociel-style contour labels (bold white with black outline)
+        directly along every contour segment in projected coordinates, guaranteeing:
+          - Nearly every 5 hPa isobar / isotherm is clearly labeled
+          - Zero labels clipped at map edges or colliding with top overlays
+        """
+        xmin, xmax, ymin, ymax = self.extent_m
+        dx = xmax - xmin
+        dy = ymax - ymin
+
+        # Safe interior margins so numbers are never cut off at edges
+        sx0, sx1 = xmin + 0.045 * dx, xmax - 0.045 * dx
+        sy0, sy1 = ymin + 0.055 * dy, ymax - 0.055 * dy
+
+        # Keep clear of top-left date/time and top-right black Run box
+        tl_x, tl_y = xmin + 0.29 * dx, ymax - 0.16 * dy
+        tr_x, tr_y = xmax - 0.48 * dx, ymax - 0.11 * dy
+
+        chosen: List[Tuple[float, float]] = []
+
+        def _is_clear(px: float, py: float) -> bool:
+            if not (sx0 <= px <= sx1 and sy0 <= py <= sy1):
+                return False
+            if px < tl_x and py > tl_y:
+                return False
+            if px > tr_x and py > tr_y:
+                return False
+            for cx, cy in chosen:
+                if ((px - cx) ** 2 + (py - cy) ** 2) < (min_dist_m ** 2):
+                    return False
+            return True
+
+        for lvl, seg_list in zip(cs.levels, cs.allsegs):
+            label_str = f"{int(round(float(lvl)))}"
+            for seg in seg_list:
+                if len(seg) < 6:
+                    continue
+                # Transform PlateCarree (lon, lat) segment vertices to Stereographic meters
+                proj_xyz = self.proj.transform_points(ccrs.PlateCarree(), seg[:, 0], seg[:, 1])
+                px_arr = proj_xyz[:, 0]
+                py_arr = proj_xyz[:, 1]
+                valid = np.isfinite(px_arr) & np.isfinite(py_arr)
+                px_arr = px_arr[valid]
+                py_arr = py_arr[valid]
+                n = len(px_arr)
+                if n < 6:
+                    continue
+
+                # Compute cumulative arc length in meters so we label long isobars multiple times
+                seg_dx = np.diff(px_arr)
+                seg_dy = np.diff(py_arr)
+                cum_len = np.concatenate([[0.0], np.cumsum(np.hypot(seg_dx, seg_dy))])
+                total_len = float(cum_len[-1])
+                if total_len < 300_000.0:
+                    continue
+
+                # Candidate fractions along arc length
+                n_targets = min(per_segment_max, max(1, int(total_len // 1_500_000.0) + 1))
+                fracs = np.linspace(0.22, 0.78, n_targets) if n_targets > 1 else [0.5]
+                # Extra fallback positions if primary is blocked by edge/header
+                candidate_fracs = list(fracs) + [0.35, 0.65, 0.15, 0.85, 0.5]
+
+                placed = 0
+                for f in candidate_fracs:
+                    idx = int(np.searchsorted(cum_len, f * total_len))
+                    idx = min(max(idx, 1), n - 2)
+                    px, py = float(px_arr[idx]), float(py_arr[idx])
+                    if _is_clear(px, py):
+                        chosen.append((px, py))
+                        ax_map.text(
+                            px,
+                            py,
+                            label_str,
+                            transform=self.proj,
+                            fontsize=fontsize,
+                            fontweight="bold",
+                            color="#ffffff",
+                            ha="center",
+                            va="center",
+                            zorder=zorder,
+                            clip_on=True,
+                            path_effects=[
+                                patheffects.withStroke(linewidth=stroke_width, foreground="#000000"),
+                                patheffects.Normal(),
+                            ],
+                        )
+                        placed += 1
+                        if placed >= n_targets:
+                            break
+
+    def _draw_uncertainty_hatching(
+        self,
+        ax_map,
+        lon2d: np.ndarray,
+        lat2d: np.ndarray,
+        high_spread_mask: np.ndarray,
+    ) -> None:
+        """Overlay very subtle diagonal hatching only where extreme inter-model spread occurs."""
+        if not np.any(high_spread_mask):
+            return
+        mask_float = gaussian_filter(high_spread_mask.astype(np.float32), sigma=1.2)
+        if float(np.nanmax(mask_float)) < 0.5:
+            return
+        cs_h = ax_map.contourf(
+            lon2d,
+            lat2d,
+            mask_float,
+            levels=[0.5, 1.5],
+            colors="none",
+            hatches=["///"],
+            transform=ccrs.PlateCarree(),
+            zorder=6,
+        )
+        for coll in getattr(cs_h, "collections", []):
+            coll.set_edgecolor((0.0, 0.0, 0.0, 0.35))
+            coll.set_linewidth(0.5)
+
+    def _draw_overlays(
+        self,
+        ax_map,
+        ax_strip,
+        result: BlendedEnsembleResult,
+        map_title: str,
+        levels: List[float],
+        colors: List[str],
+        show_uncertainty: bool = False,
+    ) -> None:
+        valid_utc = result.run_time + timedelta(hours=result.lead_hour)
+        valid_tr = valid_utc + timedelta(hours=self.tz_offset_hours)
+
+        # 1. Top-left: Cyan text with dark-blue Meteociel stroke (TR local time, UTC+3)
+        date_line = format_tr_date(valid_tr)
+        time_line = f"{valid_tr.strftime('%H:%M')} {self.tz_label}"
+
+        ax_map.text(
+            0.012,
+            0.976,
+            date_line,
+            transform=ax_map.transAxes,
+            fontsize=14,
+            fontweight="bold",
+            color="#22e0ff",
+            va="top",
+            ha="left",
+            zorder=20,
+            path_effects=[
+                patheffects.withStroke(linewidth=3.2, foreground="#002699"),
+                patheffects.Normal(),
+            ],
+        )
+        ax_map.text(
+            0.012,
+            0.924,
+            time_line,
+            transform=ax_map.transAxes,
+            fontsize=20,
+            fontweight="bold",
+            color="#22e0ff",
+            va="top",
+            ha="left",
+            zorder=20,
+            path_effects=[
+                patheffects.withStroke(linewidth=3.8, foreground="#002699"),
+                patheffects.Normal(),
+            ],
+        )
+
+        # 2. Top-right: Solid black Meteociel header box with TWF Run, active models & consensus
+        models_str = "+".join(result.active_models)
+        dyn_tag = " [DİNAMİK]" if result.dynamic_weights_applied else ""
+        run_line = f"Run {result.system_name} {result.run_time.hour:02d}Z - {format_tr_run(result.run_time)}{dyn_tag}"
+        meta_line = f"Modeller: {models_str}  |  Tutarlılık: %{int(round(result.consensus_score))}"
+
+        box_text = f"  {run_line}\n  {meta_line}  "
+        ax_map.text(
+            1.0,
+            0.988,
+            box_text,
+            transform=ax_map.transAxes,
+            fontsize=9.2,
+            fontweight="bold",
+            color="#ffffff",
+            va="top",
+            ha="right",
+            zorder=20,
+            linespacing=1.35,
+            bbox=dict(
+                boxstyle="square,pad=0.35",
+                facecolor="#000000",
+                edgecolor="none",
+                alpha=0.95,
+            ),
+        )
+
+        # Bottom-center brand watermark inside map
+        wm_text = f"{result.system_name} Super-Ensemble"
+        if show_uncertainty:
+            wm_text += "  |  Noktalı Alan: Yüksek Belirsizlik"
+        ax_map.text(
+            0.5,
+            0.014,
+            wm_text,
+            transform=ax_map.transAxes,
+            fontsize=8.8,
+            fontweight="bold",
+            color="#ffffff",
+            va="bottom",
+            ha="center",
+            zorder=20,
+            path_effects=[
+                patheffects.withStroke(linewidth=2.4, foreground="#000000"),
+                patheffects.Normal(),
+            ],
+        )
+
+        # 3. Bottom white strip: Left title + lead hour
+        ax_strip.text(
+            0.015,
+            0.66,
+            f"{result.system_name} | {map_title}",
+            fontsize=11.5,
+            fontweight="bold",
+            color="#111111",
+            va="center",
+            ha="left",
+        )
+        ax_strip.text(
+            0.015,
+            0.27,
+            f"(+ {result.lead_hour}h)  |  UTC+{self.tz_offset_hours}",
+            fontsize=10,
+            fontweight="bold",
+            color="#222222",
+            va="center",
+            ha="left",
+        )
+
+        # 4. Bottom white strip: Right Meteociel discrete boxed colorbar
+        n_bins = len(colors)
+        bar_x0 = 0.355
+        bar_x1 = 0.988
+        bar_y0 = 0.14
+        bar_h = 0.40
+        bin_w = (bar_x1 - bar_x0) / n_bins
+
+        for i, col in enumerate(colors):
+            rect = mpatches.Rectangle(
+                (bar_x0 + i * bin_w, bar_y0),
+                bin_w,
+                bar_h,
+                facecolor=col,
+                edgecolor="#000000",
+                linewidth=0.7,
+            )
+            ax_strip.add_patch(rect)
+
+        for j, lvl in enumerate(levels):
+            x_pos = bar_x0 + j * bin_w
+            ax_strip.text(
+                x_pos,
+                bar_y0 + bar_h + 0.08,
+                f"{int(lvl)}",
+                fontsize=6.4,
+                fontweight="bold",
+                color="#111111",
+                ha="center",
+                va="bottom",
+            )
+
+    def plot_z500_mslp(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        show_uncertainty: bool = False,
+    ) -> plt.Figure:
+        """Render Map 1: 500 hPa Geopotential Height (dam) + MSLP (hPa)."""
+        cfg = self.styles["z500_mslp"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+
+        cmap = ListedColormap(colors)
+        cmap.set_under(cfg.get("under_color", colors[0]))
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout()
+        lon2d, lat2d = np.meshgrid(result.lon, result.lat)
+
+        # Filled Z500 contours
+        ax_map.contourf(
+            lon2d,
+            lat2d,
+            result.z500,
+            levels=levels,
+            cmap=cmap,
+            norm=norm,
+            extend="both",
+            transform=ccrs.PlateCarree(),
+            zorder=2,
+        )
+
+        # Optional uncertainty stippling for parasitic low / spread zones
+        if show_uncertainty and len(result.active_models) >= 2:
+            z_thr = float(cfg.get("uncertainty_z500_std_threshold", 4.5))
+            p_thr = float(cfg.get("uncertainty_mslp_std_threshold", 4.0))
+            hi_mask = (result.z500_std >= z_thr) | (result.mslp_std >= p_thr)
+            self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
+
+        # Crisp black coastlines (linewidth=0.9) and country borders
+        ax_map.add_feature(self._coastlines, linewidth=0.9, zorder=5)
+        ax_map.add_feature(self._borders, linewidth=0.65, zorder=5)
+
+        # Smoothed thick white MSLP isobars (5 hPa interval, linewidth=2.2)
+        sigma = float(cfg.get("mslp_gaussian_sigma", 1.2))
+        mslp_smooth = gaussian_filter(np.nan_to_num(result.mslp, nan=1013.25), sigma=sigma)
+        p_step = int(cfg.get("mslp_interval", 5))
+        p_levels = np.arange(
+            int(cfg.get("mslp_min", 935)),
+            int(cfg.get("mslp_max", 1060)) + p_step,
+            p_step,
+        )
+
+        cs = ax_map.contour(
+            lon2d,
+            lat2d,
+            mslp_smooth,
+            levels=p_levels,
+            colors=cfg.get("mslp_color", "#ffffff"),
+            linewidths=float(cfg.get("mslp_linewidth", 2.2)),
+            transform=ccrs.PlateCarree(),
+            zorder=8,
+        )
+
+        self._draw_meteociel_contour_labels(
+            ax_map,
+            cs,
+            min_dist_m=520_000.0,
+            per_segment_max=3,
+            fontsize=8.8,
+            stroke_width=2.8,
+            zorder=12,
+        )
+
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "Z500 Jeopotansiyel & MSLP"),
+            levels=levels,
+            colors=colors,
+            show_uncertainty=show_uncertainty,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
+    def plot_t850(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        show_uncertainty: bool = False,
+    ) -> plt.Figure:
+        """Render Map 2: 850 hPa Temperature (°C) with emphasized 0, -8, -12 °C isotherms."""
+        cfg = self.styles["t850"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+
+        cmap = ListedColormap(colors)
+        cmap.set_under(cfg.get("under_color", colors[0]))
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout()
+        lon2d, lat2d = np.meshgrid(result.lon, result.lat)
+
+        t850_smooth = gaussian_filter(np.nan_to_num(result.t850, nan=0.0), sigma=0.6)
+
+        ax_map.contourf(
+            lon2d,
+            lat2d,
+            t850_smooth,
+            levels=levels,
+            cmap=cmap,
+            norm=norm,
+            extend="both",
+            transform=ccrs.PlateCarree(),
+            zorder=2,
+        )
+
+        if show_uncertainty and len(result.active_models) >= 2:
+            t_thr = float(cfg.get("uncertainty_t850_std_threshold", 2.5))
+            hi_mask = result.t850_std >= t_thr
+            self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
+
+        # Crisp black coastlines (linewidth=0.9) and country borders
+        ax_map.add_feature(self._coastlines, linewidth=0.9, zorder=5)
+        ax_map.add_feature(self._borders, linewidth=0.65, zorder=5)
+
+        # Regular thin solid isotherms every 4°C
+        iso_step = int(cfg.get("isotherm_interval", 4))
+        iso_levels = [lvl for lvl in range(-32, 36, iso_step) if lvl not in (0, -8, -12)]
+        cs_thin = ax_map.contour(
+            lon2d,
+            lat2d,
+            t850_smooth,
+            levels=iso_levels,
+            colors="#111111",
+            linewidths=0.65,
+            linestyles="solid",
+            transform=ccrs.PlateCarree(),
+            zorder=7,
+        )
+
+        # Highlighted isotherms: 0°C, -8°C, -12°C
+        highlights = cfg.get("highlight_levels", {})
+        for h_lvl_key, h_style in highlights.items():
+            h_lvl = float(h_lvl_key)
+            cs_hi = ax_map.contour(
+                lon2d,
+                lat2d,
+                t850_smooth,
+                levels=[h_lvl],
+                colors=h_style.get("color", "#000000"),
+                linewidths=float(h_style.get("linewidth", 1.8)),
+                linestyles=h_style.get("linestyle", "-"),
+                transform=ccrs.PlateCarree(),
+                zorder=9,
+            )
+            self._draw_meteociel_contour_labels(
+                ax_map,
+                cs_hi,
+                min_dist_m=680_000.0,
+                per_segment_max=3,
+                fontsize=8.8,
+                stroke_width=2.5,
+                zorder=13,
+            )
+
+        self._draw_meteociel_contour_labels(
+            ax_map,
+            cs_thin,
+            min_dist_m=620_000.0,
+            per_segment_max=2,
+            fontsize=8.2,
+            stroke_width=2.2,
+            zorder=12,
+        )
+
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "850 hPa Sıcaklık (°C)"),
+            levels=levels,
+            colors=colors,
+            show_uncertainty=show_uncertainty,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
+    @staticmethod
+    def save_gif(image_paths: Sequence[Path | str], output_gif: Path | str, duration_ms: int = 500) -> Path:
+        """Assemble a sequence of PNG frames into an animated GIF."""
+        frames = [Image.open(p).convert("P", palette=Image.ADAPTIVE) for p in image_paths]
+        if not frames:
+            raise ValueError("No frames provided to create GIF.")
+        out = Path(output_gif)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        frames[0].save(
+            out,
+            save_all=True,
+            append_images=frames[1:],
+            duration=duration_ms,
+            loop=0,
+        )
+        return out

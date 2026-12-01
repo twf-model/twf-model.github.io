@@ -1,0 +1,110 @@
+projection:
+  type: "Stereographic"
+  central_longitude: -3.0
+  central_latitude: 54.0
+  # Exact 1.5347 aspect ratio matching 1000x(720*(1-0.095)) so map is 100% flush edge-to-edge
+  # Greenland & Iceland top-left, North Atlantic/Labrador left, full Turkey bottom-right
+  extent_m: [-3350000, 3250000, -2450000, 1850500]
+
+figure:
+  width_px: 1000
+  height_px: 720
+  dpi: 100
+  bottom_strip_height_ratio: 0.095
+
+z500_mslp:
+  title_tr: "Z500 Jeopotansiyel & MSLP"
+  unit: "dam"
+  levels: [492, 496, 500, 504, 508, 512, 516, 520, 524, 528, 532, 536, 540, 544, 548, 552, 556, 560, 564, 568, 572, 576, 580, 584, 588, 592, 596, 600, 604, 608, 612]
+  colors:
+    - "#3d003d"
+    - "#6b006b"
+    - "#a600a6"
+    - "#8c0073"
+    - "#5e0046"
+    - "#2a2a6e"
+    - "#12128c"
+    - "#0000cc"
+    - "#0033ff"
+    - "#0077ff"
+    - "#00b2ff"
+    - "#1ad9ff"
+    - "#66f2ff"
+    - "#5cf2b8"
+    - "#4de673"
+    - "#5ce62e"
+    - "#a8f018"
+    - "#ffff00"
+    - "#ffe600"
+    - "#ffcc00"
+    - "#ffae00"
+    - "#ff8800"
+    - "#ff5e00"
+    - "#ff2e00"
+    - "#eb0000"
+    - "#c40000"
+    - "#9e0000"
+    - "#780000"
+    - "#520000"
+    - "#2e0000"
+  under_color: "#260026"
+  over_color: "#1a0000"
+  mslp_gaussian_sigma: 1.2
+  mslp_interval: 5
+  mslp_min: 935
+  mslp_max: 1060
+  mslp_linewidth: 2.2
+  mslp_color: "#ffffff"
+  uncertainty_z500_std_threshold: 7.5
+  uncertainty_mslp_std_threshold: 6.5
+
+t850:
+  title_tr: "850 hPa Sıcaklık (°C)"
+  unit: "°C"
+  levels: [-24, -22, -20, -18, -16, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]
+  colors:
+    - "#7a007a"
+    - "#a600a6"
+    - "#80006e"
+    - "#5c0047"
+    - "#2b2b75"
+    - "#101094"
+    - "#0000cc"
+    - "#002bff"
+    - "#006eff"
+    - "#00b0ff"
+    - "#26dcff"
+    - "#7af5ff"
+    - "#5ef5b5"
+    - "#4ce675"
+    - "#55e630"
+    - "#a3f01a"
+    - "#ffff00"
+    - "#ffe600"
+    - "#ffc800"
+    - "#ffa600"
+    - "#ff8000"
+    - "#ff5500"
+    - "#ff2600"
+    - "#e60000"
+    - "#bf0000"
+    - "#990000"
+    - "#700000"
+    - "#470000"
+  under_color: "#4a004a"
+  over_color: "#240000"
+  isotherm_interval: 4
+  uncertainty_t850_std_threshold: 3.8
+  highlight_levels:
+    0:
+      linewidth: 2.2
+      color: "#000000"
+      linestyle: "-"
+    -8:
+      linewidth: 1.5
+      color: "#000000"
+      linestyle: "--"
+    -12:
+      linewidth: 1.6
+      color: "#000066"
+      linestyle: "--"

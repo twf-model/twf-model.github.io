@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TWF — Multi-Model Super-Ensemble (Canlı)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+    header {
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1.05rem;
+      padding: 5px 11px;
+      border-radius: 6px;
+      letter-spacing: 0.04em;
+    }
+    .brand h1 {
+      font-size: 1.08rem;
+      font-weight: 700;
+    }
+    .brand small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+    .run-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+    }
+    .pill {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .pill.accent { border-color: var(--accent); color: var(--accent); }
+    .pill.ok { border-color: var(--ok); color: #86efac; }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 16px 32px;
+    }
+    .toolbar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    button, .dl-link {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 7px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, .dl-link:hover {
+      border-color: var(--accent);
+      background: #172554;
+    }
+    button.active {
+      background: var(--accent-2);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .hour-readout {
+      min-width: 92px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 1rem;
+      color: var(--accent);
+      background: var(--panel-2);
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .map-card {
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      text-align: center;
+    }
+    .map-card img {
+      width: 100%;
+      max-width: 1000px;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .status-bar {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.84rem;
+    }
+    .hours-grid {
+      margin-top: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+      gap: 5px;
+    }
+    .h-btn {
+      padding: 5px 4px;
+      font-size: 0.78rem;
+      text-align: center;
+    }
+    .weights-box {
+      margin-top: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .weights-list {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .w-chip {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+      margin-top: 18px;
+    }
+    .empty-msg {
+      padding: 48px 20px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-badge">TWF</div>
+      <div>
+        <h1>TWF Multi-Model Super-Ensemble</h1>
+        <small>IFS • AIFS • UKMO 10km • GEFS • GEM • ICON • GFS | 0–240h (6 Saatlik) | Günde 2 Kez Otomatik Güncellenir</small>
+      </div>
+    </div>
+    <div class="run-meta">
+      <span class="pill accent" id="runLabel">Yükleniyor...</span>
+      <span class="pill ok" id="consensusPill">Tutarlılık: --</span>
+      <span class="pill" id="genTime">Güncelleme: --</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <div class="btn-group">
+        <button id="btnZ500" class="active">Z500 + MSLP</button>
+        <button id="btnT850">850 hPa Sıcaklık</button>
+      </div>
+      <div class="btn-group">
+        <button id="btnPrev">◀ -6h</button>
+        <button id="btnPlay">▶ Oynat</button>
+        <button id="btnNext">+6h ▶</button>
+        <a id="btnDownload" class="dl-link" href="#" download>💾 PNG İndir</a>
+      </div>
+    </div>
+
+    <div class="slider-row">
+      <span class="hour-readout" id="hourReadout">+0h</span>
+      <input type="range" id="hourSlider" min="0" max="0" value="0" step="1" />
+      <span id="validTrLabel" style="font-size:0.86rem; color:var(--muted); min-width:190px; text-align:right;">--</span>
+    </div>
+
+    <div class="map-card">
+      <img id="mapImg" alt="TWF Hava Tahmin Haritası" />
+      <div id="emptyState" class="empty-msg" style="display:none;">
+        Henüz harita verisi üretilmemiş. GitHub Actions "Update TWF Maps" iş akışını çalıştırın.
+      </div>
+      <div class="status-bar">
+        <div id="activeModelsText">Aktif Modeller: --</div>
+        <div style="color:var(--muted);">Klavye: ← / → ile 6'şar saat ilerle | Boşluk: Oynat/Durdur</div>
+      </div>
+    </div>
+
+    <div class="hours-grid" id="hoursGrid"></div>
+
+    <div class="weights-box">
+      <div><strong>Bu Vadedeki Efektif Model Ağırlıkları (Bölgesel Gaussian Ortalaması):</strong></div>
+      <div class="weights-list" id="weightsList"></div>
+    </div>
+
+    <footer>
+      TWF Super-Ensemble • GitHub Actions + GitHub Pages üzerinde günde 2 kez (00Z & 12Z) otomatik güncellenir.
+    </footer>
+  </main>
+
+  <script>
+    let manifest = null;
+    let currentIdx = 0;
+    let currentLayer = "z500";
+    let playTimer = null;
+
+    const mapImg = document.getElementById("mapImg");
+    const emptyState = document.getElementById("emptyState");
+    const hourSlider = document.getElementById("hourSlider");
+    const hourReadout = document.getElementById("hourReadout");
+    const validTrLabel = document.getElementById("validTrLabel");
+    const runLabel = document.getElementById("runLabel");
+    const consensusPill = document.getElementById("consensusPill");
+    const genTime = document.getElementById("genTime");
+    const activeModelsText = document.getElementById("activeModelsText");
+    const hoursGrid = document.getElementById("hoursGrid");
+    const weightsList = document.getElementById("weightsList");
+    const btnZ500 = document.getElementById("btnZ500");
+    const btnT850 = document.getElementById("btnT850");
+    const btnPlay = document.getElementById("btnPlay");
+    const btnDownload = document.getElementById("btnDownload");
+
+    function renderFrame(idx) {
+      if (!manifest || !manifest.frames.length) return;
+      currentIdx = Math.max(0, Math.min(idx, manifest.frames.length - 1));
+      const f = manifest.frames[currentIdx];
+      const imgUrl = (currentLayer === "z500" ? f.z500_img : f.t850_img) + "?v=" + encodeURIComponent(manifest.generated_at_utc);
+      mapImg.src = imgUrl;
+      btnDownload.href = imgUrl;
+      btnDownload.download = `TWF_${currentLayer.toUpperCase()}_f${String(f.hour).padStart(3, "0")}.png`;
+
+      hourSlider.value = currentIdx;
+      hourReadout.textContent = `+${f.hour}h`;
+      validTrLabel.textContent = `${f.valid_tr_date} • ${f.valid_tr_time}`;
+      consensusPill.textContent = `Tutarlılık: %${Math.round(f.consensus)}`;
+      activeModelsText.textContent = `Aktif Modeller (${f.active_models.length}): ${f.active_models.join(" + ")}`;
+
+      document.querySelectorAll(".h-btn").forEach((b, i) => {
+        b.classList.toggle("active", i === currentIdx);
+      });
+
+      weightsList.innerHTML = "";
+      Object.entries(f.weights || {}).forEach(([k, v]) => {
+        const chip = document.createElement("span");
+        chip.className = "w-chip";
+        chip.textContent = `${k}: %${v}`;
+        weightsList.appendChild(chip);
+      });
+
+      // Preload next frame for instant scrubbing
+      if (currentIdx + 1 < manifest.frames.length) {
+        const nf = manifest.frames[currentIdx + 1];
+        const pre = new Image();
+        pre.src = (currentLayer === "z500" ? nf.z500_img : nf.t850_img);
+      }
+    }
+
+    function togglePlay() {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        btnPlay.textContent = "▶ Oynat";
+        btnPlay.classList.remove("active");
+      } else {
+        btnPlay.textContent = "⏸ Durdur";
+        btnPlay.classList.add("active");
+        playTimer = setInterval(() => {
+          const next = (currentIdx + 1) % manifest.frames.length;
+          renderFrame(next);
+        }, 550);
+      }
+    }
+
+    btnZ500.addEventListener("click", () => {
+      currentLayer = "z500";
+      btnZ500.classList.add("active");
+      btnT850.classList.remove("active");
+      renderFrame(currentIdx);
+    });
+    btnT850.addEventListener("click", () => {
+      currentLayer = "t850";
+      btnT850.classList.add("active");
+      btnZ500.classList.remove("active");
+      renderFrame(currentIdx);
+    });
+    document.getElementById("btnPrev").addEventListener("click", () => renderFrame(currentIdx - 1));
+    document.getElementById("btnNext").addEventListener("click", () => renderFrame(currentIdx + 1));
+    btnPlay.addEventListener("click", togglePlay);
+    hourSlider.addEventListener("input", (e) => renderFrame(parseInt(e.target.value, 10)));
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") renderFrame(currentIdx + 1);
+      else if (e.key === "ArrowLeft") renderFrame(currentIdx - 1);
+      else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+    });
+
+    async function init() {
+      try {
+        const resp = await fetch("maps/manifest.json?ts=" + Date.now());
+        if (!resp.ok) throw new Error("Manifest bulunamadı");
+        manifest = await resp.json();
+        runLabel.textContent = manifest.run_label_tr || manifest.run_utc;
+        genTime.textContent = `Güncelleme: ${manifest.generated_at_utc}`;
+        hourSlider.max = manifest.frames.length - 1;
+
+        hoursGrid.innerHTML = "";
+        manifest.frames.forEach((f, i) => {
+          const b = document.createElement("button");
+          b.className = "h-btn";
+          b.textContent = `+${f.hour}h`;
+          b.addEventListener("click", () => renderFrame(i));
+          hoursGrid.appendChild(b);
+        });
+
+        renderFrame(0);
+      } catch (err) {
+        mapImg.style.display = "none";
+        emptyState.style.display = "block";
+        runLabel.textContent = "Veri Bekleniyor";
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

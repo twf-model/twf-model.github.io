@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import logging
+import threading
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+# eccodes C library is not thread-safe on Windows; serialize all GRIB reads.
+ECCODES_LOCK = threading.Lock()
+
+
+@dataclass
+class ModelFieldData:
+    """Standardized atmospheric field container returned by every fetcher."""
+
+    model_id: str
+    label: str
+    run_time: datetime  # UTC
+    lead_hour: int
+    lat: np.ndarray  # 1D ascending degrees North (-90..90)
+    lon: np.ndarray  # 1D ascending degrees East (-180..180)
+    z500: np.ndarray  # 2D (lat, lon) in dam
+    mslp: np.ndarray  # 2D (lat, lon) in hPa
+    t850: np.ndarray  # 2D (lat, lon) in deg C
+    source_info: str = ""
+
+
+class BaseFetcher(ABC):
+    """Abstract base class for all NWP and AI model fetchers."""
+
+    model_id: str = "base"
+    label: str = "BASE"
+
+    def __init__(
+        self,
+        data_dir: Path | str,
+        model_config: Dict[str, Any],
+        grid_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self.data_dir = Path(data_dir) / self.model_id
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.config = model_config
+        self.grid_config = grid_config or {
+            "lat_min": 22.0,
+            "lat_max": 82.0,
+            "lon_min": -70.0,
+            "lon_max": 55.0,
+            "resolution": 0.25,
+        }
+        self.timeout = int(model_config.get("timeout_seconds", 90))
+
+    def max_lead_for_run(self, run_hour: int) -> int:
+        short_runs = self.config.get("short_runs", {}) or {}
+        if run_hour in short_runs:
+            return int(short_runs[run_hour])
+        if str(run_hour) in short_runs:
+            return int(short_runs[str(run_hour)])
+        return int(self.config.get("max_lead_hours", 240))
+
+    def is_available_for(self, run_time: datetime, lead_hour: int) -> bool:
+        if not self.config.get("enabled", True):
+            return False
+        runs = self.config.get("runs", [0, 6, 12, 18])
+        if run_time.hour not in runs:
+            return False
+        if lead_hour > self.max_lead_for_run(run_time.hour):
+            return False
+        step = self.config.get("step_hours")
+        if step and (lead_hour % int(step) != 0):
+            return False
+        return True
+
+    def run_cache_dir(self, run_time: datetime) -> Path:
+        folder = self.data_dir / run_time.strftime("%Y%m%d_%HZ")
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    @abstractmethod
+    def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
+        """Download (or load cached) fields for the given UTC run_time and lead_hour."""
+        raise NotImplementedError
+
+    def safe_fetch(self, run_time: datetime, lead_hour: int) -> Optional[ModelFieldData]:
+        """Fetch with full fault tolerance: returns None on any error/timeout."""
+        if not self.is_available_for(run_time, lead_hour):
+            logger.info(
+                "[%s] Run %sZ +%dh not supported/available (max=%dh).",
+                self.label,
+                run_time.strftime("%Y-%m-%d %H"),
+                lead_hour,
+                self.max_lead_for_run(run_time.hour),
+            )
+            return None
+        try:
+            data = self.fetch(run_time, lead_hour)
+            self._validate_units(data)
+            return data
+        except Exception as exc:
+            logger.warning(
+                "[%s] Failed for %sZ +%dh: %s",
+                self.label,
+                run_time.strftime("%Y-%m-%d %H"),
+                lead_hour,
+                exc,
+            )
+            return None
+
+    @staticmethod
+    def _validate_units(data: ModelFieldData) -> None:
+        """Sanity check physical ranges to guarantee unit consistency."""
+        z_med = float(np.nanmedian(data.z500))
+        p_med = float(np.nanmedian(data.mslp))
+        t_med = float(np.nanmedian(data.t850))
+
+        if not (420.0 <= z_med <= 640.0):
+            raise ValueError(f"[{data.label}] Z500 median out of dam range: {z_med:.2f}")
+        if not (900.0 <= p_med <= 1080.0):
+            raise ValueError(f"[{data.label}] MSLP median out of hPa range: {p_med:.2f}")
+        if not (-60.0 <= t_med <= 50.0):
+            raise ValueError(f"[{data.label}] T850 median out of deg C range: {t_med:.2f}")
+
+    @staticmethod
+    def standardize_lat_lon(
+        lat: np.ndarray, lon: np.ndarray, *fields: np.ndarray
+    ):
+        """Ensure lon is in [-180, 180] ascending and lat is ascending."""
+        lat = np.asarray(lat, dtype=np.float64)
+        lon = np.asarray(lon, dtype=np.float64)
+        out_fields = [np.asarray(f, dtype=np.float32) for f in fields]
+
+        # Shift 0..360 longitudes to -180..180
+        if np.nanmax(lon) > 180.0:
+            lon = ((lon + 180.0) % 360.0) - 180.0
+
+        lon_order = np.argsort(lon)
+        lon = lon[lon_order]
+        out_fields = [f[:, lon_order] for f in out_fields]
+
+        # Ensure ascending latitude
+        if lat[0] > lat[-1]:
+            lat = lat[::-1]
+            out_fields = [f[::-1, :] for f in out_fields]
+
+        return (lat, lon, *out_fields)

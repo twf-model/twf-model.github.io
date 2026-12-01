@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Tuple
+
+import cfgrib
+import numpy as np
+from ecmwf.opendata import Client
+
+from .base_fetcher import BaseFetcher, ECCODES_LOCK, ModelFieldData
+
+logger = logging.getLogger(__name__)
+
+G_ACCEL = 9.80665
+
+
+def _read_ecmwf_grib_field(
+    grib_path: Path,
+    filter_keys: dict,
+    expected_vars: Tuple[str, ...],
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, str]:
+    """Read a single 2D field from an ECMWF GRIB2 file without leaving stray idx files."""
+    with ECCODES_LOCK:
+        datasets = cfgrib.open_datasets(
+            str(grib_path),
+            backend_kwargs={
+                "indexpath": "",
+                "filter_by_keys": filter_keys,
+            },
+        )
+        for ds in datasets:
+            try:
+                for var_name in expected_vars:
+                    if var_name in ds.data_vars:
+                        da = ds[var_name]
+                        lat = ds["latitude"].values.copy()
+                        lon = ds["longitude"].values.copy()
+                        vals = np.squeeze(da.values).astype(np.float32).copy()
+                        return lat, lon, vals, var_name
+            finally:
+                ds.close()
+
+        # Fallback without filter_by_keys
+        datasets = cfgrib.open_datasets(str(grib_path), backend_kwargs={"indexpath": ""})
+        for ds in datasets:
+            try:
+                for var_name in expected_vars:
+                    if var_name in ds.data_vars:
+                        da = ds[var_name]
+                        lat = ds["latitude"].values.copy()
+                        lon = ds["longitude"].values.copy()
+                        vals = np.squeeze(da.values).astype(np.float32).copy()
+                        return lat, lon, vals, var_name
+            finally:
+                ds.close()
+
+    raise KeyError(f"Variables {expected_vars} not found in {grib_path}")
+
+
+class ECMWFIFSFetcher(BaseFetcher):
+    """Fetcher for ECMWF IFS Open Data (0.25 deg GRIB2 via ecmwf-opendata)."""
+
+    model_id = "ecmwf_ifs"
+    label = "IFS"
+
+    def _download_if_missing(self, client: Client, request: dict, target: Path) -> Path:
+        if target.exists() and target.stat().st_size > 10_000:
+            return target
+        tmp_target = target.with_suffix(".grib2.part")
+        if tmp_target.exists():
+            tmp_target.unlink()
+        client.retrieve(request=request, target=str(tmp_target))
+        tmp_target.replace(target)
+        return target
+
+    def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
+        cache_dir = self.run_cache_dir(run_time)
+        date_str = run_time.strftime("%Y%m%d")
+        run_hour = run_time.hour
+
+        sfc_file = cache_dir / f"ifs_msl_f{lead_hour:03d}.grib2"
+        z500_file = cache_dir / f"ifs_z500_f{lead_hour:03d}.grib2"
+        t850_file = cache_dir / f"ifs_t850_f{lead_hour:03d}.grib2"
+
+        client = Client(source="ecmwf", model="ifs", resol="0p25")
+
+        # 1. MSLP
+        self._download_if_missing(
+            client,
+            {
+                "date": date_str,
+                "time": run_hour,
+                "step": lead_hour,
+                "type": "fc",
+                "param": "msl",
+            },
+            sfc_file,
+        )
+
+        # 2. 500 hPa geopotential height (gh in gpm, or z in m^2/s^2)
+        try:
+            self._download_if_missing(
+                client,
+                {
+                    "date": date_str,
+                    "time": run_hour,
+                    "step": lead_hour,
+                    "type": "fc",
+                    "levtype": "pl",
+                    "levelist": 500,
+                    "param": "gh",
+                },
+                z500_file,
+            )
+        except Exception:
+            self._download_if_missing(
+                client,
+                {
+                    "date": date_str,
+                    "time": run_hour,
+                    "step": lead_hour,
+                    "type": "fc",
+                    "levtype": "pl",
+                    "levelist": 500,
+                    "param": "z",
+                },
+                z500_file,
+            )
+
+        # 3. 850 hPa temperature
+        self._download_if_missing(
+            client,
+            {
+                "date": date_str,
+                "time": run_hour,
+                "step": lead_hour,
+                "type": "fc",
+                "levtype": "pl",
+                "levelist": 850,
+                "param": "t",
+            },
+            t850_file,
+        )
+
+        lat, lon, msl_raw, _ = _read_ecmwf_grib_field(
+            sfc_file, {"typeOfLevel": "meanSea"}, ("msl", "prmsl")
+        )
+        _, _, z_raw, z_var = _read_ecmwf_grib_field(
+            z500_file, {"typeOfLevel": "isobaricInhPa", "level": 500}, ("gh", "z")
+        )
+        _, _, t_raw, _ = _read_ecmwf_grib_field(
+            t850_file, {"typeOfLevel": "isobaricInhPa", "level": 850}, ("t",)
+        )
+
+        # Strict unit conversions
+        if z_var == "z" or float(np.nanmedian(z_raw)) > 15000.0:
+            z500 = z_raw / G_ACCEL / 10.0
+        elif float(np.nanmedian(z_raw)) > 1000.0:
+            z500 = z_raw / 10.0
+        else:
+            z500 = z_raw
+
+        mslp = msl_raw / 100.0 if float(np.nanmedian(msl_raw)) > 2000.0 else msl_raw
+        t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
+
+        lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
+
+        return ModelFieldData(
+            model_id=self.model_id,
+            label=self.label,
+            run_time=run_time,
+            lead_hour=lead_hour,
+            lat=lat,
+            lon=lon,
+            z500=z500,
+            mslp=mslp,
+            t850=t850,
+            source_info=f"ecmwf-opendata ifs {date_str} {run_hour:02d}Z +{lead_hour}h",
+        )

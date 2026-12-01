@@ -1,0 +1,205 @@
+system:
+  name: "TWF"
+  full_name: "TWF Multi-Model Super-Ensemble"
+  timezone_offset_hours: 3
+  timezone_label: "TSİ"
+
+# Expanded Atlantic-Greenland-Europe-Turkey common grid
+grid:
+  lat_min: 22.0
+  lat_max: 82.0
+  lon_min: -70.0
+  lon_max: 55.0
+  resolution: 0.25
+
+models:
+  ecmwf_ifs:
+    enabled: true
+    label: "IFS"
+    full_name: "ECMWF IFS"
+    type: "nwp"
+    max_lead_hours: 240
+    runs: [0, 6, 12, 18]
+    short_runs:
+      6: 144
+      18: 144
+    timeout_seconds: 90
+
+  ecmwf_aifs:
+    enabled: true
+    label: "AIFS"
+    full_name: "ECMWF AIFS"
+    type: "ai"
+    max_lead_hours: 360
+    runs: [0, 6, 12, 18]
+    step_hours: 6
+    timeout_seconds: 90
+
+  ukmo_global:
+    enabled: true
+    label: "UKMO"
+    full_name: "UKMO Global 10km"
+    type: "nwp"
+    max_lead_hours: 168
+    runs: [0, 6, 12, 18]
+    short_runs:
+      6: 66
+      18: 66
+    timeout_seconds: 90
+
+  gefs_mean:
+    enabled: true
+    label: "GEFS"
+    full_name: "NOAA GEFS Mean"
+    type: "ensemble_mean"
+    max_lead_hours: 384
+    runs: [0, 6, 12, 18]
+    timeout_seconds: 90
+
+  gem_gdps:
+    enabled: true
+    label: "GEM"
+    full_name: "CMC GEM / GDPS 15km"
+    type: "nwp"
+    max_lead_hours: 240
+    runs: [0, 12]
+    timeout_seconds: 90
+
+  icon_global:
+    enabled: true
+    label: "ICON"
+    full_name: "DWD ICON Global"
+    type: "nwp"
+    max_lead_hours: 180
+    runs: [0, 6, 12, 18]
+    short_runs:
+      6: 120
+      18: 120
+    timeout_seconds: 90
+
+  gfs:
+    enabled: true
+    label: "GFS"
+    full_name: "NOAA GFS"
+    type: "nwp"
+    max_lead_hours: 384
+    runs: [0, 6, 12, 18]
+    timeout_seconds: 90
+
+  globo:
+    enabled: true
+    label: "GLOBO"
+    full_name: "CNR-ISAC GLOBO"
+    type: "nwp"
+    max_lead_hours: 168
+    runs: [0, 12]
+    connect_timeout_seconds: 15
+    timeout_seconds: 25
+
+blending:
+  background_weights:
+    ecmwf_ifs: 0.22
+    ecmwf_aifs: 0.20
+    ukmo_global: 0.14
+    gefs_mean: 0.12
+    icon_global: 0.11
+    gem_gdps: 0.09
+    gfs: 0.08
+    globo: 0.04
+
+  # Gaussian smooth 2D regional weight masks (no sharp boundaries)
+  regions:
+    north_atlantic:
+      display_name: "Kuzey Atlantik / İzlanda / Azor"
+      center_lat: 56.0
+      center_lon: -32.0
+      sigma_lat: 15.0
+      sigma_lon: 22.0
+      strength: 1.0
+      weights:
+        ukmo_global: 0.25
+        ecmwf_ifs: 0.24
+        ecmwf_aifs: 0.21
+        gefs_mean: 0.15
+        gem_gdps: 0.06
+        gfs: 0.05
+        icon_global: 0.03
+        globo: 0.01
+
+    central_europe_turkey:
+      display_name: "Orta Avrupa / Balkanlar / Türkiye"
+      center_lat: 45.0
+      center_lon: 22.0
+      sigma_lat: 10.0
+      sigma_lon: 14.0
+      strength: 1.0
+      weights:
+        ecmwf_ifs: 0.24
+        icon_global: 0.21
+        ecmwf_aifs: 0.19
+        ukmo_global: 0.15
+        gefs_mean: 0.08
+        gem_gdps: 0.05
+        gfs: 0.05
+        globo: 0.03
+
+    mediterranean:
+      display_name: "Akdeniz / İtalya / Ege"
+      center_lat: 37.5
+      center_lon: 16.0
+      sigma_lat: 7.5
+      sigma_lon: 13.0
+      strength: 1.0
+      weights:
+        ecmwf_ifs: 0.24
+        globo: 0.20
+        icon_global: 0.20
+        ukmo_global: 0.16
+        ecmwf_aifs: 0.10
+        gefs_mean: 0.04
+        gfs: 0.03
+        gem_gdps: 0.03
+
+    polar_siberia:
+      display_name: "Kutup / Sibirya"
+      center_lat: 68.0
+      center_lon: 36.0
+      sigma_lat: 12.0
+      sigma_lon: 22.0
+      strength: 1.0
+      weights:
+        ecmwf_aifs: 0.24
+        gem_gdps: 0.22
+        gefs_mean: 0.20
+        ecmwf_ifs: 0.19
+        gfs: 0.07
+        ukmo_global: 0.04
+        icon_global: 0.03
+        globo: 0.01
+
+  lead_time_adaptation:
+    boost_start_hour: 120
+    boost_max_hour: 240
+    aifs_max_multiplier: 1.45
+    gefs_max_multiplier: 1.35
+
+  outlier_protection:
+    enabled: true
+    min_models: 3
+    std_threshold: 2.0
+    penalty_factor: 0.5
+
+  consensus:
+    z500_ref_std_dam: 9.0
+    mslp_ref_std_hpa: 6.5
+    t850_ref_std_c: 4.0
+    metric_weights:
+      z500: 0.45
+      mslp: 0.30
+      t850: 0.25
+
+  verification:
+    db_path: "data/verification.db"
+    rolling_days: 15
+    min_samples_for_dynamic: 2
+    skill_blend_alpha: 0.55
