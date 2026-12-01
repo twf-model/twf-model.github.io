@@ -1,10 +1,40 @@
-projection:
-  type: "Stereographic"
-  central_longitude: -3.0
-  central_latitude: 54.0
-  # Exact 1.5347 aspect ratio matching 1000x(720*(1-0.095)) so map is 100% flush edge-to-edge
-  # Greenland & Iceland top-left, North Atlantic/Labrador left, full Turkey bottom-right
-  extent_m: [-3350000, 3250000, -2450000, 1850500]
+domains:
+  europe:
+    label_tr: "Avrupa"
+    type: "Stereographic"
+    central_longitude: -3.0
+    central_latitude: 54.0
+    extent_m: [-3350000, 3250000, -2450000, 1850500]
+    label_min_dist_m: 520000.0
+    mslp_interval: 5
+
+  europe_lcc:
+    label_tr: "Avrupa (LCC)"
+    type: "LambertConformal"
+    central_longitude: 12.0
+    central_latitude: 52.0
+    standard_parallels: [40.0, 65.0]
+    extent_m: [-4350000, 4150000, -2550000, 2988500]
+    label_min_dist_m: 680000.0
+    mslp_interval: 5
+
+  nh:
+    label_tr: "Kuzey Yarımküre (NH)"
+    type: "NorthPolarStereo"
+    central_longitude: 0.0
+    extent_m: [-7800000, 7800000, -5082000, 5082000]
+    label_min_dist_m: 1100000.0
+    mslp_interval: 5
+
+  turkey:
+    label_tr: "Türkiye / D. Akdeniz"
+    type: "LambertConformal"
+    central_longitude: 34.0
+    central_latitude: 39.5
+    standard_parallels: [35.0, 45.0]
+    extent_m: [-1650000, 1650000, -1075000, 1075000]
+    label_min_dist_m: 300000.0
+    mslp_interval: 2
 
 figure:
   width_px: 1000

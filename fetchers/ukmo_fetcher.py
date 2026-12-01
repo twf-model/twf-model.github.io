@@ -118,10 +118,17 @@ class UKMOGlobalFetcher(BaseFetcher):
 
         lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
 
-        # Subset to buffered European-Atlantic domain for fast regridding
+        # Subset to buffered target domain for fast regridding
         buf = 2.0
-        lat_mask = (lat >= float(self.grid_config["lat_min"]) - buf) & (lat <= float(self.grid_config["lat_max"]) + buf)
-        lon_mask = (lon >= float(self.grid_config["lon_min"]) - buf) & (lon <= float(self.grid_config["lon_max"]) + buf)
+        lat_min = float(self.grid_config["lat_min"])
+        lat_max = float(self.grid_config["lat_max"])
+        lon_min = float(self.grid_config["lon_min"])
+        lon_max = float(self.grid_config["lon_max"])
+        lat_mask = (lat >= lat_min - buf) & (lat <= lat_max + buf)
+        if lon_min <= -179.0 and lon_max >= 179.0:
+            lon_mask = np.ones(len(lon), dtype=bool)
+        else:
+            lon_mask = (lon >= lon_min - buf) & (lon <= lon_max + buf)
         lat = lat[lat_mask]
         lon = lon[lon_mask]
         z500 = z500[np.ix_(lat_mask, lon_mask)]

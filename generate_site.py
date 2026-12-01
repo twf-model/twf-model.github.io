@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 import matplotlib.pyplot as plt
 from PIL import Image
 
-from core.pipeline import TWFEnsemblePipeline, default_latest_run_utc
+from core.pipeline import TWFEnsemblePipeline
 from plotting.meteociel_plot import MeteocielPlotter, format_tr_date, format_tr_run
 
 logging.basicConfig(
@@ -33,7 +33,7 @@ def latest_synoptic_12h_run_utc(now_utc: datetime | None = None) -> datetime:
 
 
 def optimize_png(path: Path) -> None:
-    """Losslessly quantize/optimize PNG for fast GitHub Pages delivery (~60% smaller)."""
+    """Quantize/optimize PNG for fast GitHub Pages delivery (~70% smaller)."""
     try:
         with Image.open(path) as img:
             img_p = img.convert("P", palette=Image.ADAPTIVE, colors=256)
@@ -43,10 +43,11 @@ def optimize_png(path: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate TWF live website maps (0-240h, 6h steps).")
+    parser = argparse.ArgumentParser(description="Generate TWF live website maps (0-240h, 6h steps, 4 domains).")
     parser.add_argument("--max-hour", type=int, default=240, help="Maximum forecast lead hour (default: 240)")
     parser.add_argument("--step", type=int, default=6, help="Lead hour step (default: 6)")
     parser.add_argument("--hours", type=str, default="", help="Optional comma-separated explicit hours (e.g. 0,6,12)")
+    parser.add_argument("--domains", type=str, default="", help="Optional comma-separated domains (default: all in styles.yaml)")
     parser.add_argument("--run-date", type=str, default="", help="Optional UTC run date YYYYMMDD")
     parser.add_argument("--run-hour", type=int, default=-1, help="Optional UTC run hour (0, 6, 12, 18)")
     parser.add_argument("--out-dir", type=str, default="docs/maps", help="Output directory relative to project root")
@@ -68,14 +69,6 @@ def main() -> int:
     else:
         hours = list(range(0, args.max_hour + 1, args.step))
 
-    out_root = PROJECT_ROOT / args.out_dir
-    z500_dir = out_root / "z500"
-    t850_dir = out_root / "t850"
-    if out_root.exists():
-        shutil.rmtree(out_root)
-    z500_dir.mkdir(parents=True, exist_ok=True)
-    t850_dir.mkdir(parents=True, exist_ok=True)
-
     pipeline = TWFEnsemblePipeline(PROJECT_ROOT)
     sys_cfg = pipeline.models_config.get("system", {})
     tz_offset = int(sys_cfg.get("timezone_offset_hours", 3))
@@ -87,12 +80,26 @@ def main() -> int:
         tz_label=tz_label,
     )
 
+    all_domains_cfg = pipeline.styles_config.get("domains", {})
+    if args.domains.strip():
+        domain_keys = [d.strip() for d in args.domains.split(",") if d.strip() in all_domains_cfg]
+    else:
+        domain_keys = list(all_domains_cfg.keys())
+
+    out_root = PROJECT_ROOT / args.out_dir
+    if out_root.exists():
+        shutil.rmtree(out_root)
+    for dkey in domain_keys:
+        (out_root / dkey / "z500").mkdir(parents=True, exist_ok=True)
+        (out_root / dkey / "t850").mkdir(parents=True, exist_ok=True)
+
     logger.info(
-        "Generating TWF site for Run %s UTC (%d steps: %dh -> %dh)",
+        "Generating TWF site for Run %s UTC (%d steps: %dh -> %dh | domains: %s)",
         run_time.strftime("%Y-%m-%d %H:%M"),
         len(hours),
         hours[0],
         hours[-1],
+        ", ".join(domain_keys),
     )
 
     frames_meta: List[Dict[str, Any]] = []
@@ -105,15 +112,22 @@ def main() -> int:
                 parallel=True,
             )
 
-            z_path = z500_dir / f"f{h:03d}.png"
-            fig1 = plotter.plot_z500_mslp(blended, output_path=z_path, show_uncertainty=False)
-            plt.close(fig1)
-            optimize_png(z_path)
+            domain_imgs: Dict[str, Dict[str, str]] = {}
+            for dkey in domain_keys:
+                z_path = out_root / dkey / "z500" / f"f{h:03d}.png"
+                fig1 = plotter.plot_z500_mslp(blended, output_path=z_path, show_uncertainty=False, domain=dkey)
+                plt.close(fig1)
+                optimize_png(z_path)
 
-            t_path = t850_dir / f"f{h:03d}.png"
-            fig2 = plotter.plot_t850(blended, output_path=t_path, show_uncertainty=False)
-            plt.close(fig2)
-            optimize_png(t_path)
+                t_path = out_root / dkey / "t850" / f"f{h:03d}.png"
+                fig2 = plotter.plot_t850(blended, output_path=t_path, show_uncertainty=False, domain=dkey)
+                plt.close(fig2)
+                optimize_png(t_path)
+
+                domain_imgs[dkey] = {
+                    "z500": f"maps/{dkey}/z500/f{h:03d}.png",
+                    "t850": f"maps/{dkey}/t850/f{h:03d}.png",
+                }
 
             valid_tr = run_time + timedelta(hours=h + tz_offset)
             frames_meta.append(
@@ -121,8 +135,7 @@ def main() -> int:
                     "hour": h,
                     "valid_tr_date": format_tr_date(valid_tr),
                     "valid_tr_time": f"{valid_tr.strftime('%H:%M')} {tz_label}",
-                    "z500_img": f"maps/z500/f{h:03d}.png",
-                    "t850_img": f"maps/t850/f{h:03d}.png",
+                    "images": domain_imgs,
                     "active_models": blended.active_models,
                     "consensus": round(float(blended.consensus_score), 1),
                     "weights": {
@@ -132,8 +145,9 @@ def main() -> int:
                 }
             )
             logger.info(
-                "[+%03dh] OK | Models: %s | Consensus: %.1f%%",
+                "[+%03dh] OK (%d domains) | Models: %s | Consensus: %.1f%%",
                 h,
+                len(domain_keys),
                 "+".join(blended.active_models),
                 blended.consensus_score,
             )
@@ -152,11 +166,15 @@ def main() -> int:
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "step_hours": args.step,
         "max_hour": frames_meta[-1]["hour"],
+        "domains": [
+            {"key": k, "label": all_domains_cfg[k].get("label_tr", k)}
+            for k in domain_keys
+        ],
         "frames": frames_meta,
     }
     manifest_path = out_root / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("Wrote manifest with %d frames -> %s", len(frames_meta), manifest_path)
+    logger.info("Wrote manifest with %d frames x %d domains -> %s", len(frames_meta), len(domain_keys), manifest_path)
     return 0
 
 

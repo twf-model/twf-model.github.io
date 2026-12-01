@@ -99,14 +99,17 @@ class ICONGlobalFetcher(BaseFetcher):
         # Normalize clon to [-180, 180]
         clon = ((clon + 180.0) % 360.0) - 180.0
 
-        # Filter points to buffered European domain for fast KDTree construction
+        # Filter points to buffered target domain for fast KDTree construction
         buf = 3.0
-        mask = (
-            (clat >= lat_min - buf)
-            & (clat <= lat_max + buf)
-            & (clon >= lon_min - buf)
-            & (clon <= lon_max + buf)
-        )
+        if lon_min <= -179.0 and lon_max >= 179.0:
+            mask = (clat >= lat_min - buf) & (clat <= lat_max + buf)
+        else:
+            mask = (
+                (clat >= lat_min - buf)
+                & (clat <= lat_max + buf)
+                & (clon >= lon_min - buf)
+                & (clon <= lon_max + buf)
+            )
         orig_indices = np.nonzero(mask)[0].astype(np.int32)
         sub_lat = clat[mask].astype(np.float64)
         sub_lon = clon[mask].astype(np.float64)

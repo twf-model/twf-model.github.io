@@ -73,6 +73,14 @@ run_hour: int = st.sidebar.selectbox(
 )
 run_time = datetime(selected_date.year, selected_date.month, selected_date.day, run_hour)
 
+domains_cfg = pipeline.styles_config.get("domains", {"europe": {"label_tr": "Avrupa"}})
+selected_domain: str = st.sidebar.selectbox(
+    "🌍 Bölge / Kadraj",
+    options=list(domains_cfg.keys()),
+    index=0,
+    format_func=lambda k: domains_cfg[k].get("label_tr", k),
+)
+
 map_mode = st.sidebar.radio(
     "Harita Katmanı",
     options=["Z500 + MSLP", "850 hPa Sıcaklık", "Her İkisi (Yan Yana)"],
@@ -220,45 +228,45 @@ st.info(
 # ---------------- Render Current Map ----------------
 run_tag = result.run_time.strftime("%Y%m%d_%HZ")
 if map_mode == "Z500 + MSLP":
-    fig = plotter.plot_z500_mslp(result, show_uncertainty=show_uncertainty)
+    fig = plotter.plot_z500_mslp(result, show_uncertainty=show_uncertainty, domain=selected_domain)
     png_bytes = fig_to_png_bytes(fig)
     st.image(png_bytes, use_container_width=True)
     st.download_button(
         "💾 Z500+MSLP PNG İndir",
         data=png_bytes,
-        file_name=f"TWF_Z500_{run_tag}_f{result.lead_hour:03d}.png",
+        file_name=f"TWF_{selected_domain}_Z500_{run_tag}_f{result.lead_hour:03d}.png",
         mime="image/png",
     )
 elif map_mode == "850 hPa Sıcaklık":
-    fig = plotter.plot_t850(result, show_uncertainty=show_uncertainty)
+    fig = plotter.plot_t850(result, show_uncertainty=show_uncertainty, domain=selected_domain)
     png_bytes = fig_to_png_bytes(fig)
     st.image(png_bytes, use_container_width=True)
     st.download_button(
         "💾 T850 PNG İndir",
         data=png_bytes,
-        file_name=f"TWF_T850_{run_tag}_f{result.lead_hour:03d}.png",
+        file_name=f"TWF_{selected_domain}_T850_{run_tag}_f{result.lead_hour:03d}.png",
         mime="image/png",
     )
 else:
     col_l, col_r = st.columns(2)
     with col_l:
-        fig1 = plotter.plot_z500_mslp(result, show_uncertainty=show_uncertainty)
+        fig1 = plotter.plot_z500_mslp(result, show_uncertainty=show_uncertainty, domain=selected_domain)
         png1 = fig_to_png_bytes(fig1)
         st.image(png1, use_container_width=True)
         st.download_button(
             "💾 Z500+MSLP PNG İndir",
             data=png1,
-            file_name=f"TWF_Z500_{run_tag}_f{result.lead_hour:03d}.png",
+            file_name=f"TWF_{selected_domain}_Z500_{run_tag}_f{result.lead_hour:03d}.png",
             mime="image/png",
         )
     with col_r:
-        fig2 = plotter.plot_t850(result, show_uncertainty=show_uncertainty)
+        fig2 = plotter.plot_t850(result, show_uncertainty=show_uncertainty, domain=selected_domain)
         png2 = fig_to_png_bytes(fig2)
         st.image(png2, use_container_width=True)
         st.download_button(
             "💾 T850 PNG İndir",
             data=png2,
-            file_name=f"TWF_T850_{run_tag}_f{result.lead_hour:03d}.png",
+            file_name=f"TWF_{selected_domain}_T850_{run_tag}_f{result.lead_hour:03d}.png",
             mime="image/png",
         )
 

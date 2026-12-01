@@ -82,14 +82,20 @@ class MeteocielPlotter:
         cartopy.config["data_dir"] = str(cartopy_cache)
         cartopy.config["pre_existing_data_dir"] = str(cartopy_cache)
 
-        proj_cfg = self.styles.get("projection", {})
-        self.proj = ccrs.Stereographic(
-            central_longitude=float(proj_cfg.get("central_longitude", -3.0)),
-            central_latitude=float(proj_cfg.get("central_latitude", 54.0)),
-        )
-        self.extent_m = [
-            float(x) for x in proj_cfg.get("extent_m", [-3350000, 3250000, -2450000, 1850500])
-        ]
+        self.domains_cfg = self.styles.get("domains", {})
+        if not self.domains_cfg:
+            proj_cfg = self.styles.get("projection", {})
+            self.domains_cfg = {
+                "europe": {
+                    "label_tr": "Avrupa",
+                    "type": proj_cfg.get("type", "Stereographic"),
+                    "central_longitude": float(proj_cfg.get("central_longitude", -3.0)),
+                    "central_latitude": float(proj_cfg.get("central_latitude", 54.0)),
+                    "extent_m": proj_cfg.get("extent_m", [-3350000, 3250000, -2450000, 1850500]),
+                    "label_min_dist_m": 520000.0,
+                    "mslp_interval": 5,
+                }
+            }
 
         fig_cfg = self.styles.get("figure", {})
         self.width_px = int(fig_cfg.get("width_px", 1000))
@@ -105,7 +111,27 @@ class MeteocielPlotter:
             "cultural", "admin_0_boundary_lines_land", "50m", facecolor="none", edgecolor="#000000"
         )
 
-    def _create_figure_layout(self):
+    def _get_domain_spec(self, domain: str):
+        dcfg = self.domains_cfg.get(domain) or next(iter(self.domains_cfg.values()))
+        ptype = str(dcfg.get("type", "Stereographic"))
+        clon = float(dcfg.get("central_longitude", -3.0))
+        clat = float(dcfg.get("central_latitude", 54.0))
+        if ptype == "LambertConformal":
+            sp = dcfg.get("standard_parallels", [40.0, 65.0])
+            proj = ccrs.LambertConformal(
+                central_longitude=clon,
+                central_latitude=clat,
+                standard_parallels=(float(sp[0]), float(sp[1])),
+            )
+        elif ptype == "NorthPolarStereo":
+            proj = ccrs.NorthPolarStereo(central_longitude=clon)
+        else:
+            proj = ccrs.Stereographic(central_longitude=clon, central_latitude=clat)
+
+        extent_m = [float(x) for x in dcfg["extent_m"]]
+        return proj, extent_m, dcfg
+
+    def _create_figure_layout(self, proj, extent_m: List[float]):
         fig = plt.figure(
             figsize=(self.width_px / self.dpi, self.height_px / self.dpi),
             dpi=self.dpi,
@@ -114,9 +140,9 @@ class MeteocielPlotter:
         # Main map fills full width & height above bottom white strip with ZERO margins
         ax_map = fig.add_axes(
             [0.0, self.strip_ratio, 1.0, 1.0 - self.strip_ratio],
-            projection=self.proj,
+            projection=proj,
         )
-        ax_map.set_extent(self.extent_m, crs=self.proj)
+        ax_map.set_extent(extent_m, crs=proj)
         ax_map.set_aspect("auto")
         ax_map.set_facecolor("#d9f2ff")
         if "geo" in ax_map.spines:
@@ -135,6 +161,8 @@ class MeteocielPlotter:
         self,
         ax_map,
         cs,
+        proj,
+        extent_m: List[float],
         min_dist_m: float = 560_000.0,
         per_segment_max: int = 3,
         fontsize: float = 8.8,
@@ -143,19 +171,15 @@ class MeteocielPlotter:
     ) -> None:
         """
         Place upright Meteociel-style contour labels (bold white with black outline)
-        directly along every contour segment in projected coordinates, guaranteeing:
-          - Nearly every 5 hPa isobar / isotherm is clearly labeled
-          - Zero labels clipped at map edges or colliding with top overlays
+        directly along every contour segment in projected coordinates.
         """
-        xmin, xmax, ymin, ymax = self.extent_m
+        xmin, xmax, ymin, ymax = extent_m
         dx = xmax - xmin
         dy = ymax - ymin
 
-        # Safe interior margins so numbers are never cut off at edges
         sx0, sx1 = xmin + 0.045 * dx, xmax - 0.045 * dx
         sy0, sy1 = ymin + 0.055 * dy, ymax - 0.055 * dy
 
-        # Keep clear of top-left date/time and top-right black Run box
         tl_x, tl_y = xmin + 0.29 * dx, ymax - 0.16 * dy
         tr_x, tr_y = xmax - 0.48 * dx, ymax - 0.11 * dy
 
@@ -173,13 +197,15 @@ class MeteocielPlotter:
                     return False
             return True
 
+        min_arc = min_dist_m * 0.55
+        step_arc = min_dist_m * 2.6
+
         for lvl, seg_list in zip(cs.levels, cs.allsegs):
             label_str = f"{int(round(float(lvl)))}"
             for seg in seg_list:
                 if len(seg) < 6:
                     continue
-                # Transform PlateCarree (lon, lat) segment vertices to Stereographic meters
-                proj_xyz = self.proj.transform_points(ccrs.PlateCarree(), seg[:, 0], seg[:, 1])
+                proj_xyz = proj.transform_points(ccrs.PlateCarree(), seg[:, 0], seg[:, 1])
                 px_arr = proj_xyz[:, 0]
                 py_arr = proj_xyz[:, 1]
                 valid = np.isfinite(px_arr) & np.isfinite(py_arr)
@@ -189,18 +215,15 @@ class MeteocielPlotter:
                 if n < 6:
                     continue
 
-                # Compute cumulative arc length in meters so we label long isobars multiple times
                 seg_dx = np.diff(px_arr)
                 seg_dy = np.diff(py_arr)
                 cum_len = np.concatenate([[0.0], np.cumsum(np.hypot(seg_dx, seg_dy))])
                 total_len = float(cum_len[-1])
-                if total_len < 300_000.0:
+                if total_len < min_arc:
                     continue
 
-                # Candidate fractions along arc length
-                n_targets = min(per_segment_max, max(1, int(total_len // 1_500_000.0) + 1))
+                n_targets = min(per_segment_max, max(1, int(total_len // step_arc) + 1))
                 fracs = np.linspace(0.22, 0.78, n_targets) if n_targets > 1 else [0.5]
-                # Extra fallback positions if primary is blocked by edge/header
                 candidate_fracs = list(fracs) + [0.35, 0.65, 0.15, 0.85, 0.5]
 
                 placed = 0
@@ -214,7 +237,7 @@ class MeteocielPlotter:
                             px,
                             py,
                             label_str,
-                            transform=self.proj,
+                            transform=proj,
                             fontsize=fontsize,
                             fontweight="bold",
                             color="#ffffff",
@@ -267,6 +290,7 @@ class MeteocielPlotter:
         levels: List[float],
         colors: List[str],
         show_uncertainty: bool = False,
+        domain_label: str = "",
     ) -> None:
         valid_utc = result.run_time + timedelta(hours=result.lead_hour)
         valid_tr = valid_utc + timedelta(hours=self.tz_offset_hours)
@@ -356,22 +380,23 @@ class MeteocielPlotter:
             ],
         )
 
-        # 3. Bottom white strip: Left title + lead hour
+        # 3. Bottom white strip: Left title + lead hour & domain
         ax_strip.text(
             0.015,
             0.66,
             f"{result.system_name} | {map_title}",
-            fontsize=11.5,
+            fontsize=11.0,
             fontweight="bold",
             color="#111111",
             va="center",
             ha="left",
         )
+        sub_line = f"(+ {result.lead_hour}h)  |  {domain_label}" if domain_label else f"(+ {result.lead_hour}h)  |  UTC+{self.tz_offset_hours}"
         ax_strip.text(
             0.015,
             0.27,
-            f"(+ {result.lead_hour}h)  |  UTC+{self.tz_offset_hours}",
-            fontsize=10,
+            sub_line,
+            fontsize=9.5,
             fontweight="bold",
             color="#222222",
             va="center",
@@ -415,18 +440,20 @@ class MeteocielPlotter:
         result: BlendedEnsembleResult,
         output_path: Optional[Path | str] = None,
         show_uncertainty: bool = False,
+        domain: str = "europe",
     ) -> plt.Figure:
         """Render Map 1: 500 hPa Geopotential Height (dam) + MSLP (hPa)."""
         cfg = self.styles["z500_mslp"]
         levels = [float(x) for x in cfg["levels"]]
         colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
 
         cmap = ListedColormap(colors)
         cmap.set_under(cfg.get("under_color", colors[0]))
         cmap.set_over(cfg.get("over_color", colors[-1]))
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
-        fig, ax_map, ax_strip = self._create_figure_layout()
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
         lon2d, lat2d = np.meshgrid(result.lon, result.lat)
 
         # Filled Z500 contours
@@ -444,8 +471,8 @@ class MeteocielPlotter:
 
         # Optional uncertainty stippling for parasitic low / spread zones
         if show_uncertainty and len(result.active_models) >= 2:
-            z_thr = float(cfg.get("uncertainty_z500_std_threshold", 4.5))
-            p_thr = float(cfg.get("uncertainty_mslp_std_threshold", 4.0))
+            z_thr = float(cfg.get("uncertainty_z500_std_threshold", 7.5))
+            p_thr = float(cfg.get("uncertainty_mslp_std_threshold", 6.5))
             hi_mask = (result.z500_std >= z_thr) | (result.mslp_std >= p_thr)
             self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
 
@@ -453,10 +480,10 @@ class MeteocielPlotter:
         ax_map.add_feature(self._coastlines, linewidth=0.9, zorder=5)
         ax_map.add_feature(self._borders, linewidth=0.65, zorder=5)
 
-        # Smoothed thick white MSLP isobars (5 hPa interval, linewidth=2.2)
+        # Smoothed thick white MSLP isobars
         sigma = float(cfg.get("mslp_gaussian_sigma", 1.2))
         mslp_smooth = gaussian_filter(np.nan_to_num(result.mslp, nan=1013.25), sigma=sigma)
-        p_step = int(cfg.get("mslp_interval", 5))
+        p_step = int(dcfg.get("mslp_interval", cfg.get("mslp_interval", 5)))
         p_levels = np.arange(
             int(cfg.get("mslp_min", 935)),
             int(cfg.get("mslp_max", 1060)) + p_step,
@@ -477,7 +504,9 @@ class MeteocielPlotter:
         self._draw_meteociel_contour_labels(
             ax_map,
             cs,
-            min_dist_m=520_000.0,
+            proj=proj,
+            extent_m=extent_m,
+            min_dist_m=float(dcfg.get("label_min_dist_m", 520_000.0)),
             per_segment_max=3,
             fontsize=8.8,
             stroke_width=2.8,
@@ -492,6 +521,7 @@ class MeteocielPlotter:
             levels=levels,
             colors=colors,
             show_uncertainty=show_uncertainty,
+            domain_label=dcfg.get("label_tr", ""),
         )
 
         if output_path is not None:
@@ -506,18 +536,20 @@ class MeteocielPlotter:
         result: BlendedEnsembleResult,
         output_path: Optional[Path | str] = None,
         show_uncertainty: bool = False,
+        domain: str = "europe",
     ) -> plt.Figure:
         """Render Map 2: 850 hPa Temperature (°C) with emphasized 0, -8, -12 °C isotherms."""
         cfg = self.styles["t850"]
         levels = [float(x) for x in cfg["levels"]]
         colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
 
         cmap = ListedColormap(colors)
         cmap.set_under(cfg.get("under_color", colors[0]))
         cmap.set_over(cfg.get("over_color", colors[-1]))
         norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
 
-        fig, ax_map, ax_strip = self._create_figure_layout()
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m)
         lon2d, lat2d = np.meshgrid(result.lon, result.lat)
 
         t850_smooth = gaussian_filter(np.nan_to_num(result.t850, nan=0.0), sigma=0.6)
@@ -535,7 +567,7 @@ class MeteocielPlotter:
         )
 
         if show_uncertainty and len(result.active_models) >= 2:
-            t_thr = float(cfg.get("uncertainty_t850_std_threshold", 2.5))
+            t_thr = float(cfg.get("uncertainty_t850_std_threshold", 3.8))
             hi_mask = result.t850_std >= t_thr
             self._draw_uncertainty_hatching(ax_map, lon2d, lat2d, hi_mask)
 
@@ -558,6 +590,8 @@ class MeteocielPlotter:
             zorder=7,
         )
 
+        min_d = float(dcfg.get("label_min_dist_m", 520_000.0))
+
         # Highlighted isotherms: 0°C, -8°C, -12°C
         highlights = cfg.get("highlight_levels", {})
         for h_lvl_key, h_style in highlights.items():
@@ -576,7 +610,9 @@ class MeteocielPlotter:
             self._draw_meteociel_contour_labels(
                 ax_map,
                 cs_hi,
-                min_dist_m=680_000.0,
+                proj=proj,
+                extent_m=extent_m,
+                min_dist_m=min_d * 1.15,
                 per_segment_max=3,
                 fontsize=8.8,
                 stroke_width=2.5,
@@ -586,7 +622,9 @@ class MeteocielPlotter:
         self._draw_meteociel_contour_labels(
             ax_map,
             cs_thin,
-            min_dist_m=620_000.0,
+            proj=proj,
+            extent_m=extent_m,
+            min_dist_m=min_d * 1.1,
             per_segment_max=2,
             fontsize=8.2,
             stroke_width=2.2,
@@ -601,6 +639,7 @@ class MeteocielPlotter:
             levels=levels,
             colors=colors,
             show_uncertainty=show_uncertainty,
+            domain_label=dcfg.get("label_tr", ""),
         )
 
         if output_path is not None:

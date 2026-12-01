@@ -40,9 +40,25 @@ class CommonGridRegridder:
         ):
             return field.astype(np.float32, copy=True)
 
+        # Ensure strictly ascending unique lat/lon coordinates
+        lat_arr, lat_idx = np.unique(src_lat.astype(np.float64), return_index=True)
+        lon_arr, lon_idx = np.unique(src_lon.astype(np.float64), return_index=True)
+        fld_arr = field[np.ix_(lat_idx, lon_idx)].astype(np.float64)
+
+        # Add cyclic longitude padding if source covers global longitudes to avoid seam at +/-180
+        if lon_arr[-1] - lon_arr[0] > 350.0:
+            left_pad = lon_arr[-1] - 360.0
+            if left_pad < lon_arr[0] - 1e-6:
+                lon_arr = np.concatenate([[left_pad], lon_arr])
+                fld_arr = np.concatenate([fld_arr[:, -1:], fld_arr], axis=1)
+            right_pad = lon_arr[0] + 360.0
+            if right_pad > lon_arr[-1] + 1e-6:
+                lon_arr = np.concatenate([lon_arr, [right_pad]])
+                fld_arr = np.concatenate([fld_arr, fld_arr[:, :1]], axis=1)
+
         interp = RegularGridInterpolator(
-            (src_lat, src_lon),
-            field.astype(np.float64),
+            (lat_arr, lon_arr),
+            fld_arr,
             method="linear",
             bounds_error=False,
             fill_value=np.nan,
