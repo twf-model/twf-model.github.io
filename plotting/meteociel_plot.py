@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cartopy
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+from cartopy.util import add_cyclic_point
 import matplotlib
 import matplotlib.patches as mpatches
 import matplotlib.patheffects as patheffects
@@ -455,9 +456,8 @@ class MeteocielPlotter:
 
         lat_idx = np.nonzero((lat >= lat_b[0]) & (lat <= lat_b[1]))[0][::stride]
         if lon_b[0] <= -179.0 and lon_b[1] >= 179.0:
-            lon_idx = np.arange(0, len(lon), stride)
-            if lon_idx[-1] != len(lon) - 1:
-                lon_idx = np.append(lon_idx, len(lon) - 1)
+            # Exclude duplicate +180 endpoint before cyclic wrapping
+            lon_idx = np.nonzero(lon < 180.0 - 1e-6)[0][::stride]
         else:
             lon_idx = np.nonzero((lon >= lon_b[0]) & (lon <= lon_b[1]))[0][::stride]
 
@@ -488,7 +488,22 @@ class MeteocielPlotter:
         sub_lat, sub_lon, z500_sub, mslp_sub, z_std_sub, p_std_sub = self._slice_for_domain(
             domain, result.lat, result.lon, result.z500, result.mslp, result.z500_std, result.mslp_std
         )
-        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
+
+        # Smoothed thick white MSLP isobars (wrap longitudinally for global NH so 180° has zero seam!)
+        sigma = float(cfg.get("mslp_gaussian_sigma", 1.2))
+        is_cyclic = domain == "nh"
+        smooth_mode = ("nearest", "wrap") if is_cyclic else "nearest"
+        mslp_smooth = gaussian_filter(np.nan_to_num(mslp_sub, nan=1013.25), sigma=sigma, mode=smooth_mode)
+
+        if is_cyclic:
+            z500_sub, plot_lon = add_cyclic_point(z500_sub, coord=sub_lon)
+            mslp_smooth, _ = add_cyclic_point(mslp_smooth, coord=sub_lon)
+            z_std_sub, _ = add_cyclic_point(z_std_sub, coord=sub_lon)
+            p_std_sub, _ = add_cyclic_point(p_std_sub, coord=sub_lon)
+        else:
+            plot_lon = sub_lon
+
+        lon2d, lat2d = np.meshgrid(plot_lon, sub_lat)
 
         # Filled Z500 contours
         ax_map.contourf(
@@ -513,10 +528,6 @@ class MeteocielPlotter:
         # Crisp black coastlines (linewidth=0.9) and country borders
         ax_map.add_feature(self._coastlines, linewidth=0.9, zorder=5)
         ax_map.add_feature(self._borders, linewidth=0.65, zorder=5)
-
-        # Smoothed thick white MSLP isobars
-        sigma = float(cfg.get("mslp_gaussian_sigma", 1.2))
-        mslp_smooth = gaussian_filter(np.nan_to_num(mslp_sub, nan=1013.25), sigma=sigma)
         p_step = int(dcfg.get("mslp_interval", cfg.get("mslp_interval", 5)))
         p_levels = np.arange(
             int(cfg.get("mslp_min", 935)),
@@ -587,9 +598,15 @@ class MeteocielPlotter:
         sub_lat, sub_lon, t850_sub, t_std_sub = self._slice_for_domain(
             domain, result.lat, result.lon, result.t850, result.t850_std
         )
-        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
-
-        t850_smooth = gaussian_filter(np.nan_to_num(t850_sub, nan=0.0), sigma=0.6)
+        is_cyclic = domain == "nh"
+        smooth_mode = ("nearest", "wrap") if is_cyclic else "nearest"
+        t850_smooth = gaussian_filter(np.nan_to_num(t850_sub, nan=0.0), sigma=0.6, mode=smooth_mode)
+        if is_cyclic:
+            t850_smooth, plot_lon = add_cyclic_point(t850_smooth, coord=sub_lon)
+            t_std_sub, _ = add_cyclic_point(t_std_sub, coord=sub_lon)
+        else:
+            plot_lon = sub_lon
+        lon2d, lat2d = np.meshgrid(plot_lon, sub_lat)
 
         ax_map.contourf(
             lon2d,
