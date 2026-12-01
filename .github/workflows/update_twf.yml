@@ -1,0 +1,66 @@
+name: Update TWF Live Maps (Twice Daily)
+
+on:
+  schedule:
+    # 00Z run (~06:30 UTC / 09:30 TSİ) and 12Z run (~18:30 UTC / 21:30 TSİ)
+    - cron: "30 6 * * *"
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+    inputs:
+      max_hour:
+        description: "Maksimum tahmin vadesi (saat)"
+        required: false
+        default: "240"
+      step:
+        description: "Saat adımı (6 veya 12)"
+        required: false
+        default: "6"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "twf-pages-deploy"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup isolated micromamba (meteo_model)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: meteo_model
+          cache-environment: true
+
+      - name: Generate TWF 0-240h (6h steps) maps
+        shell: bash -el {0}
+        env:
+          MPLCONFIGDIR: ${{ github.workspace }}/data/mplconfig
+        run: |
+          MAX_H="${{ github.event.inputs.max_hour || '240' }}"
+          STEP_H="${{ github.event.inputs.step || '6' }}"
+          micromamba run -n meteo_model python generate_site.py --max-hour "$MAX_H" --step "$STEP_H"
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload docs artifact for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
