@@ -271,6 +271,14 @@ def main() -> int:
     m_path = out_root / "radar_manifest.json"
     m_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("Wrote AB Radar manifest (%d steps, %d METAR stations) -> %s", len(frames_out), len(metar_comparison), m_path)
+
+    # Also refresh Gerçek Güncelleme bundle in parallel inside build-radar's free window
+    try:
+        from generate_gercek import run_gercek
+        run_gercek(run_time=run_time, out_dir=out_root / "gercek_bundle", manifest_name="gercek_manifest.json")
+    except Exception as exc:
+        logger.warning("Gerçek Güncelleme auto-refresh skipped: %s", exc)
+
     return 0
 
 

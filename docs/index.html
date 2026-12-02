@@ -882,6 +882,7 @@
     let gercekDomain = "europe";
     let gercekLayer = "z500";
     let gercekPlayTimer = null;
+    let lastGercekGen = "";
     const gercekImgCache = new Map();
 
     const gercekHoursList = document.getElementById("gercekHoursList");
@@ -939,22 +940,26 @@
     btnGPlay.addEventListener("click", toggleGercekPlay);
     gercekSlider.addEventListener("input", (e) => renderGercekFrame(parseInt(e.target.value, 10)));
 
-    async function loadGercekManifest() {
+    async function loadGercekManifest(isPoll = false) {
       try {
         const resp = await fetch("gercek/manifest.json?ts=" + Date.now());
         if (!resp.ok) return;
-        gercekManifest = await resp.json();
+        const gm = await resp.json();
+        if (isPoll && gm.generated_at_utc === lastGercekGen) return;
+        lastGercekGen = gm.generated_at_utc;
+        gercekManifest = gm;
         gercekSlider.max = Math.max(0, gercekManifest.frames.length - 1);
         gercekHoursList.innerHTML = "";
         gercekManifest.frames.forEach((f, i) => {
           const btn = document.createElement("button");
           btn.className = "hour-item g-hour-item";
-          btn.innerHTML = `<span class="run-dot dot-12z"></span><span>${f.hour}h</span>`;
+          const dotCls = f.run_hour === 0 ? "dot-00z" : "dot-12z";
+          btn.innerHTML = `<span class="run-dot ${dotCls}"></span><span>${f.hour}h</span>`;
           btn.addEventListener("click", () => renderGercekFrame(i));
           btn.addEventListener("mouseenter", () => { if (!gercekPlayTimer) renderGercekFrame(i); });
           gercekHoursList.appendChild(btn);
         });
-        renderGercekFrame(7); // Default straight to +84h peak blizzard!
+        renderGercekFrame(isPoll ? gercekIdx : 7);
       } catch (e) {}
     }
 
@@ -1205,8 +1210,8 @@
 
     loadManifest(false);
     loadRadarManifest(false);
-    loadGercekManifest();
-    setInterval(() => { loadManifest(true); loadRadarManifest(true); }, 30000);
+    loadGercekManifest(false);
+    setInterval(() => { loadManifest(true); loadRadarManifest(true); loadGercekManifest(true); }, 30000);
   </script>
 </body>
 </html>

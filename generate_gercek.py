@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -68,11 +68,19 @@ def synthesize_legendary_step(
     lead_hour: int,
     base_noise: np.ndarray,
     precip_noise: np.ndarray,
+    variant: Optional[Dict[str, float]] = None,
 ) -> BlendedEnsembleResult:
     """
     Generate a physically coherent, ultra-realistic Meteociel-grade synoptic winter storm
     (Azor-Scandinavian block + Siberian polar plunge + Crete/Aegean cyclogenesis + Turkey blizzard).
+    Each 00Z/12Z run gets a fresh subtle track/intensity variation!
     """
+    v = variant or {}
+    d_azor_lon = float(v.get("d_azor_lon", 0.0))
+    d_ab_lon = float(v.get("d_ab_lon", 0.0))
+    d_ab_lat = float(v.get("d_ab_lat", 0.0))
+    d_cold = float(v.get("d_cold", 0.0))
+    d_trough_lon = float(v.get("d_trough_lon", 0.0))
     lon2d, lat2d = np.meshgrid(lon, lat)
     f = lead_hour / 144.0  # 0.0 -> 1.0
 
@@ -94,10 +102,10 @@ def synthesize_legendary_step(
 
     # Azor -> UK -> Iceland -> Scandinavia Mega Ridge (builds +0h -> +84h)
     azor_lat = 44.0 + 18.0 * ramp_block
-    azor_lon = -16.0 + 17.0 * ramp_block
+    azor_lon = -16.0 + d_azor_lon + 17.0 * ramp_block
     z500 += (24.0 + 12.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat, azor_lon, 11.5, 13.5, rot_deg=22.0)
     # Secondary Iberian/Biscay ridge root
-    z500 += (14.0 + 6.0 * ramp_block) * _gauss2d(lat2d, lon2d, 41.0, -10.0, 9.0, 11.0, rot_deg=15.0)
+    z500 += (14.0 + 6.0 * ramp_block) * _gauss2d(lat2d, lon2d, 41.0, -10.0 + 0.5 * d_azor_lon, 9.0, 11.0, rot_deg=15.0)
 
     # Atlantic Low west of Greenland/Azores (feeds the Azor ridge!)
     z500 -= (26.0 + 8.0 * ramp_block) * _gauss2d(lat2d, lon2d, 54.0, -42.0 + 5.0 * f, 10.0, 12.0, rot_deg=-15.0)
@@ -107,12 +115,12 @@ def synthesize_legendary_step(
 
     # THE LEGENDARY ARCTIC / SIBERIAN TROUGH plunging from Finland -> Black Sea -> Turkey!
     trough_lat = 62.0 - 20.5 * ramp_plunge - 1.5 * ramp_late
-    trough_lon = 35.0 - 4.5 * ramp_plunge + 2.0 * ramp_late
+    trough_lon = 35.0 + d_trough_lon - 4.5 * ramp_plunge + 2.0 * ramp_late
     trough_depth = 24.0 + 22.0 * ramp_plunge + 6.0 * ramp_peak
     z500 -= trough_depth * _gauss2d(lat2d, lon2d, trough_lat, trough_lon, 8.8, 10.5, rot_deg=-18.0)
 
     # Secondary Black Sea / Marmara cold-core cut-off vortex at peak (+60h..+144h)
-    z500 -= (14.0 * ramp_peak + 10.0 * ramp_late) * _gauss2d(lat2d, lon2d, 41.5, 31.5 + 2.5 * ramp_late, 5.2, 6.2)
+    z500 -= (14.0 * ramp_peak + 10.0 * ramp_late) * _gauss2d(lat2d, lon2d, 41.5, 31.5 + 0.6 * d_trough_lon + 2.5 * ramp_late, 5.2, 6.2)
 
     # Natural synoptic waviness
     z500 += 2.6 * noise_t
@@ -134,13 +142,13 @@ def synthesize_legendary_step(
 
     # Crete / Rhodes / Antalya / Cyprus Explosive Tepki AB Cyclone (996 -> 988 hPa!)
     ab_strength = 8.0 + 20.0 * ramp_plunge + 10.0 * ramp_peak
-    ab_lat = 36.2 + 1.2 * ramp_late
-    ab_lon = 25.5 + 7.5 * ramp_plunge + 3.0 * ramp_late
+    ab_lat = 36.2 + d_ab_lat + 1.2 * ramp_late
+    ab_lon = 25.5 + d_ab_lon + 7.5 * ramp_plunge + 3.0 * ramp_late
     mslp -= ab_strength * _gauss2d(lat2d, lon2d, ab_lat, ab_lon, 4.4, 5.6, rot_deg=12.0)
 
     # Secondary Western Black Sea Mesoscale Vortex (+84h -> +144h)
     vortex_str = 14.0 * float(np.clip((lead_hour - 60.0) / 48.0, 0.0, 1.0))
-    mslp -= vortex_str * _gauss2d(lat2d, lon2d, 42.2, 30.8 + 3.5 * ramp_late, 3.2, 3.8)
+    mslp -= vortex_str * _gauss2d(lat2d, lon2d, 42.2, 30.8 + 0.5 * d_trough_lon + 3.5 * ramp_late, 3.2, 3.8)
 
     mslp += 1.8 * noise_t
     mslp = gaussian_filter(mslp, sigma=1.4).astype(np.float32)
@@ -155,8 +163,8 @@ def synthesize_legendary_step(
 
     # Massive Siberian / Arctic Cold Pool (-14°C to -22°C!) pouring straight across Black Sea into Turkey
     cold_lat = 59.0 - 17.5 * ramp_plunge - 1.2 * ramp_late
-    cold_lon = 36.0 - 4.0 * ramp_plunge + 1.5 * ramp_late
-    cold_amp = 12.0 + 13.5 * ramp_plunge + 4.0 * ramp_peak
+    cold_lon = 36.0 + d_trough_lon - 4.0 * ramp_plunge + 1.5 * ramp_late
+    cold_amp = 12.0 + d_cold + 13.5 * ramp_plunge + 4.0 * ramp_peak
     t850 -= cold_amp * _gauss2d(lat2d, lon2d, cold_lat, cold_lon, 7.8, 10.5, rot_deg=-14.0)
 
     # Extra deep arctic core over Marmara / Black Sea / Central Anatolia at peak
@@ -257,7 +265,18 @@ def synthesize_legendary_step(
     )
 
 
-def main() -> int:
+def _latest_synoptic_12h_run_utc() -> datetime:
+    now = datetime.now(timezone.utc)
+    candidate = now - timedelta(hours=5, minutes=30)
+    run_hour = 12 if candidate.hour >= 12 else 0
+    return datetime(candidate.year, candidate.month, candidate.day, run_hour)
+
+
+def run_gercek(
+    run_time: Optional[datetime] = None,
+    out_dir: Optional[Path] = None,
+    manifest_name: str = "manifest.json",
+) -> int:
     with open(PROJECT_ROOT / "config" / "styles.yaml", "r", encoding="utf-8") as f:
         styles_cfg = yaml.safe_load(f)
 
@@ -268,7 +287,7 @@ def main() -> int:
         tz_label="TSİ",
     )
 
-    out_root = PROJECT_ROOT / "docs" / "gercek"
+    out_root = Path(out_dir) if out_dir is not None else (PROJECT_ROOT / "docs" / "gercek")
     if out_root.exists():
         shutil.rmtree(out_root)
 
@@ -278,18 +297,28 @@ def main() -> int:
         for lyr in layers:
             (out_root / d / lyr).mkdir(parents=True, exist_ok=True)
 
+    rt = run_time or _latest_synoptic_12h_run_utc()
+    run_seed = int(rt.strftime("%Y%m%d%H"))
+    vrng = np.random.default_rng(run_seed)
+    variant = {
+        "d_azor_lon": float(vrng.uniform(-3.5, 3.5)),
+        "d_trough_lon": float(vrng.uniform(-2.8, 2.8)),
+        "d_ab_lon": float(vrng.uniform(-2.5, 2.5)),
+        "d_ab_lat": float(vrng.uniform(-1.0, 1.2)),
+        "d_cold": float(vrng.uniform(-2.5, 2.0)),
+    }
+
     # 0.25 deg grid covering Europe & Turkey cleanly
     lat = np.round(np.arange(18.0, 84.0 + 0.125, 0.25), 4)
     lon = np.round(np.arange(-78.0, 72.0 + 0.125, 0.25), 4)
-    base_noise = _make_fractal_noise(lat, lon, seed=1987)
-    precip_noise = _make_fractal_noise(lat, lon, seed=2022)
+    base_noise = _make_fractal_noise(lat, lon, seed=run_seed % 100000)
+    precip_noise = _make_fractal_noise(lat, lon, seed=(run_seed + 1987) % 100000)
 
-    run_time = datetime(2026, 12, 2, 12, 0)  # 12Z UTC
     hours = list(range(0, 145, 12))  # 0h -> 144h (13 steps)
 
     frames_meta: List[Dict[str, Any]] = []
     for h in hours:
-        res = synthesize_legendary_step(lat, lon, run_time, h, base_noise, precip_noise)
+        res = synthesize_legendary_step(lat, lon, rt, h, base_noise, precip_noise, variant=variant)
         domain_imgs: Dict[str, Dict[str, str]] = {}
 
         for dkey in domains:
@@ -315,11 +344,11 @@ def main() -> int:
 
             domain_imgs[dkey] = d_map
 
-        valid_tr = run_time + timedelta(hours=h + 3)
+        valid_tr = rt + timedelta(hours=h + 3)
         frames_meta.append(
             {
                 "hour": h,
-                "run_hour": run_time.hour,
+                "run_hour": rt.hour,
                 "valid_tr_date": format_tr_date(valid_tr),
                 "valid_tr_time": f"{valid_tr.strftime('%H:%M')} TSİ",
                 "images": domain_imgs,
@@ -328,11 +357,12 @@ def main() -> int:
                 "domain_consensus": res.domain_consensus,
             }
         )
-        print(f"[+{h:03d}h] OK -> europe + turkey (z500, t850, precip6h)", flush=True)
+        print(f"[Gercek +{h:03d}h] OK -> europe + turkey", flush=True)
 
     manifest = {
-        "run_label_tr": f"Run TWF {run_time.hour:02d}Z - {format_tr_run(run_time)}",
-        "generated_at_utc": "2026-12-02 20:30 UTC",
+        "run_utc": rt.strftime("%Y-%m-%d %H:00 UTC"),
+        "run_label_tr": f"Run TWF {rt.hour:02d}Z - {format_tr_run(rt)}",
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "step_hours": 12,
         "max_hour": hours[-1],
         "domains": [
@@ -341,9 +371,13 @@ def main() -> int:
         ],
         "frames": frames_meta,
     }
-    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"DONE: {len(frames_meta)} frames x {len(domains)} domains x {len(layers)} layers -> {out_root}")
+    (out_root / manifest_name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"DONE Gercek ({rt.strftime('%Y-%m-%d %HZ')}): {len(frames_meta)} frames -> {out_root}")
     return 0
+
+
+def main() -> int:
+    return run_gercek()
 
 
 if __name__ == "__main__":

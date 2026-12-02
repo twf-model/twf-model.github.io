@@ -65,6 +65,18 @@ def main() -> int:
         shutil.copytree(radar_src, radar_dest)
         print(f"Copied AB Radar output -> {radar_dest}")
 
+        # Move bundled Gerçek Güncelleme update out of radar into docs/gercek
+        gercek_src = radar_dest / "gercek_bundle"
+        if gercek_src.exists():
+            gercek_dest = project_root / "docs" / "gercek"
+            if gercek_dest.exists():
+                shutil.rmtree(gercek_dest)
+            shutil.move(str(gercek_src), str(gercek_dest))
+            gm = gercek_dest / "gercek_manifest.json"
+            if gm.exists():
+                gm.replace(gercek_dest / "manifest.json")
+            print(f"Updated Gerçek Güncelleme -> {gercek_dest}")
+
     return 0
 
 
