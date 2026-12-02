@@ -42,6 +42,10 @@ class BlendedEnsembleResult:
     t2m_models: List[str] = field(default_factory=list)
     precip6h: Optional[np.ndarray] = None  # 6-hour PMM precipitation in mm
     precip_models: List[str] = field(default_factory=list)
+    wind10m_kmh: Optional[np.ndarray] = None  # 10m mean wind speed in km/h (scalar-blended)
+    u10: Optional[np.ndarray] = None  # 10m zonal wind in m/s (vector-blended for direction)
+    v10: Optional[np.ndarray] = None  # 10m meridional wind in m/s (vector-blended for direction)
+    wind_models: List[str] = field(default_factory=list)
     domain_consensus: Dict[str, float] = field(default_factory=dict)
     mean_effective_weights: Dict[str, float] = field(default_factory=dict)
     outlier_fraction: Dict[str, float] = field(default_factory=dict)
@@ -341,6 +345,27 @@ class RegionalSuperBlender:
             precip6h_b = self._blend_precip_pmm(p6_stack, p6_w, lat, lon)
             precip_labels = [model_fields[i].label for i in p6_indices]
 
+        # Blend optional 10m wind: scalar-blended speed (km/h) preserves peak winds,
+        # vector-blended (u10, v10) gives consensus wind direction arrows
+        wind10m_kmh_b = None
+        u10_b = None
+        v10_b = None
+        wind_labels: List[str] = []
+        w_indices = [
+            i for i, m in enumerate(model_fields)
+            if m.u10 is not None and m.v10 is not None
+        ]
+        if w_indices:
+            u_stack = np.stack([model_fields[i].u10 for i in w_indices], axis=0)
+            v_stack = np.stack([model_fields[i].v10 for i in w_indices], axis=0)
+            spd_stack = np.hypot(u_stack, v_stack).astype(np.float32) * 3.6
+            w_w = base_weights[w_indices]
+            w_w = w_w / np.maximum(np.sum(w_w, axis=0, keepdims=True), 1e-12)
+            wind10m_kmh_b, _, _, _ = self._blend_single_field(spd_stack, w_w)
+            u10_b, _, _, _ = self._blend_single_field(u_stack, w_w)
+            v10_b, _, _, _ = self._blend_single_field(v_stack, w_w)
+            wind_labels = [model_fields[i].label for i in w_indices]
+
         # Per-domain consensus scores
         domain_consensus: Dict[str, float] = {}
         for d_key, box in DOMAIN_CONSENSUS_BOXES.items():
@@ -370,6 +395,10 @@ class RegionalSuperBlender:
             t2m_models=t2m_labels,
             precip6h=precip6h_b,
             precip_models=precip_labels,
+            wind10m_kmh=wind10m_kmh_b,
+            u10=u10_b,
+            v10=v10_b,
+            wind_models=wind_labels,
             z500_std=z500_std,
             mslp_std=mslp_std,
             t850_std=t850_std,

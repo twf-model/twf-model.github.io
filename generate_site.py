@@ -26,10 +26,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 
 # Smart per-domain layer plan to keep full 0-240h GitHub Actions builds fast (~7-8 min on 4 parallel runners)
 DOMAIN_LAYERS: Dict[str, List[str]] = {
-    "europe": ["z500", "t850", "t500", "precip6h", "t2m"],
+    "europe": ["z500", "t850", "t500", "precip6h", "t2m", "wind10m"],
     "europe_lcc": ["z500", "t850", "t500"],
     "nh": ["z500", "t850"],
-    "turkey": ["z500", "t850", "t500", "precip6h", "t2m"],
+    "turkey": ["z500", "t850", "t500", "precip6h", "t2m", "wind10m"],
 }
 
 
@@ -164,6 +164,13 @@ def main() -> int:
                     optimize_png(p)
                     d_map["t2m"] = f"maps/{dkey}/t2m/f{h:03d}.png"
 
+                if "wind10m" in layers_for_d and blended.wind10m_kmh is not None:
+                    p = out_root / dkey / "wind10m" / f"f{h:03d}.png"
+                    fig = plotter.plot_wind10m(blended, output_path=p, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["wind10m"] = f"maps/{dkey}/wind10m/f{h:03d}.png"
+
                 domain_imgs[dkey] = d_map
 
             valid_tr = run_time + timedelta(hours=h + tz_offset)
@@ -179,6 +186,7 @@ def main() -> int:
                     "active_models": blended.active_models,
                     "precip_models": blended.precip_models,
                     "t2m_models": blended.t2m_models,
+                    "wind_models": blended.wind_models,
                     "consensus": round(float(blended.consensus_score), 1),
                     "domain_consensus": {
                         k: round(float(v), 1)

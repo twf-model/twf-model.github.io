@@ -12,6 +12,7 @@ from .ecmwf_ifs_fetcher import (
     G_ACCEL,
     _read_ecmwf_grib_field,
     _read_ecmwf_grib_field_with_units,
+    _read_ecmwf_wind10m,
     _tp_to_mm,
 )
 
@@ -101,6 +102,19 @@ class ECMWFAIFSFetcher(BaseFetcher):
         except Exception as exc:
             logger.debug("[AIFS] T2m optional fetch skipped: %s", exc)
 
+        # Optional 10m wind components (10u + 10v in a single GRIB2 fetch)
+        u10, v10 = None, None
+        try:
+            wind_file = cache_dir / f"aifs_wind10m_f{lead_hour:03d}.grib2"
+            self._download_if_missing(
+                client,
+                {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "param": ["10u", "10v"]},
+                wind_file,
+            )
+            u10, v10 = _read_ecmwf_wind10m(wind_file)
+        except Exception as exc:
+            logger.debug("[AIFS] 10m wind optional fetch skipped: %s", exc)
+
         # Optional 6h accumulated precipitation
         precip6h = None
         if lead_hour == 0:
@@ -142,8 +156,8 @@ class ECMWFAIFSFetcher(BaseFetcher):
         mslp = msl_raw / 100.0 if float(np.nanmedian(msl_raw)) > 2000.0 else msl_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850, t500, t2m, precip6h = self.standardize_lat_lon(
-            lat, lon, z500, mslp, t850, t500, t2m, precip6h
+        lat, lon, z500, mslp, t850, t500, t2m, precip6h, u10, v10 = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, t2m, precip6h, u10, v10
         )
 
         return ModelFieldData(
@@ -159,5 +173,7 @@ class ECMWFAIFSFetcher(BaseFetcher):
             t500=t500,
             t2m=t2m,
             precip6h=precip6h,
+            u10=u10,
+            v10=v10,
             source_info=f"ecmwf-opendata aifs-single {date_str} {run_hour:02d}Z +{lead_hour}h",
         )

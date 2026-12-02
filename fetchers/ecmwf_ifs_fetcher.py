@@ -55,6 +55,27 @@ def _read_ecmwf_grib_field(
     return lat, lon, vals, var_name
 
 
+def _read_ecmwf_wind10m(grib_path: Path) -> Tuple[np.ndarray, np.ndarray]:
+    """Read both 10m U and V wind components (m/s) from a combined ECMWF GRIB2 file."""
+    u10 = None
+    v10 = None
+    with ECCODES_LOCK:
+        datasets = cfgrib.open_datasets(str(grib_path), backend_kwargs={"indexpath": ""})
+        for ds in datasets:
+            try:
+                for u_name in ("u10", "10u", "u"):
+                    if u_name in ds.data_vars and u10 is None:
+                        u10 = np.squeeze(ds[u_name].values).astype(np.float32).copy()
+                for v_name in ("v10", "10v", "v"):
+                    if v_name in ds.data_vars and v10 is None:
+                        v10 = np.squeeze(ds[v_name].values).astype(np.float32).copy()
+            finally:
+                ds.close()
+    if u10 is None or v10 is None:
+        raise KeyError(f"10m U/V wind not found in {grib_path}")
+    return u10, v10
+
+
 def _tp_to_mm(vals: np.ndarray, units: str) -> np.ndarray:
     u = units.strip().lower()
     if u in ("m", "m of water equivalent", "meter", "meters"):
@@ -161,6 +182,19 @@ class ECMWFIFSFetcher(BaseFetcher):
         except Exception as exc:
             logger.debug("[IFS] T2m optional fetch skipped: %s", exc)
 
+        # 4c. Optional 10m wind components (10u + 10v in a single GRIB2 fetch)
+        u10, v10 = None, None
+        try:
+            wind_file = cache_dir / f"ifs_wind10m_f{lead_hour:03d}.grib2"
+            self._download_if_missing(
+                client,
+                {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "param": ["10u", "10v"]},
+                wind_file,
+            )
+            u10, v10 = _read_ecmwf_wind10m(wind_file)
+        except Exception as exc:
+            logger.debug("[IFS] 10m wind optional fetch skipped: %s", exc)
+
         # 5. Optional 6h accumulated precipitation (tp(h) - tp(h-6))
         precip6h = None
         if lead_hour == 0:
@@ -202,8 +236,8 @@ class ECMWFIFSFetcher(BaseFetcher):
         mslp = msl_raw / 100.0 if float(np.nanmedian(msl_raw)) > 2000.0 else msl_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850, t500, t2m, precip6h = self.standardize_lat_lon(
-            lat, lon, z500, mslp, t850, t500, t2m, precip6h
+        lat, lon, z500, mslp, t850, t500, t2m, precip6h, u10, v10 = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, t2m, precip6h, u10, v10
         )
 
         return ModelFieldData(
@@ -219,5 +253,7 @@ class ECMWFIFSFetcher(BaseFetcher):
             t500=t500,
             t2m=t2m,
             precip6h=precip6h,
+            u10=u10,
+            v10=v10,
             source_info=f"ecmwf-opendata ifs {date_str} {run_hour:02d}Z +{lead_hour}h",
         )

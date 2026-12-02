@@ -78,6 +78,8 @@ class CommonGridRegridder:
             if data.precip6h is not None
             else None
         )
+        u10 = self._interp_2d(data.lat, data.lon, data.u10) if data.u10 is not None else None
+        v10 = self._interp_2d(data.lat, data.lon, data.v10) if data.v10 is not None else None
 
         return ModelFieldData(
             model_id=data.model_id,
@@ -92,5 +94,7 @@ class CommonGridRegridder:
             t500=t500,
             t2m=t2m,
             precip6h=precip6h,
+            u10=u10,
+            v10=v10,
             source_info=data.source_info,
         )

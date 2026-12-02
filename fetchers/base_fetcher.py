@@ -97,6 +97,8 @@ class ModelFieldData:
     t500: Optional[np.ndarray] = None  # 2D (lat, lon) in deg C
     t2m: Optional[np.ndarray] = None  # 2D (lat, lon) 2-meter surface temperature in deg C
     precip6h: Optional[np.ndarray] = None  # 2D (lat, lon) 6-hour precip in mm
+    u10: Optional[np.ndarray] = None  # 2D (lat, lon) 10m zonal wind in m/s
+    v10: Optional[np.ndarray] = None  # 2D (lat, lon) 10m meridional wind in m/s
     source_info: str = ""
 
 
@@ -208,6 +210,16 @@ class BaseFetcher(ABC):
 
         if data.precip6h is not None:
             data.precip6h = np.clip(np.nan_to_num(data.precip6h, nan=0.0), 0.0, 500.0).astype(np.float32)
+
+        if data.u10 is not None and data.v10 is not None:
+            w_p99 = float(np.nanpercentile(np.hypot(data.u10, data.v10), 99.5))
+            if not (0.5 <= w_p99 <= 120.0):
+                logger.warning("[%s] 10m wind p99 out of m/s range (%.2f); ignoring wind10m.", data.label, w_p99)
+                data.u10 = None
+                data.v10 = None
+        else:
+            data.u10 = None
+            data.v10 = None
 
     @staticmethod
     def standardize_lat_lon(

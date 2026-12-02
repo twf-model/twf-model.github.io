@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from PIL import Image
+from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import gaussian_filter
 
 from core.blender import BlendedEnsembleResult
@@ -1058,6 +1059,141 @@ class MeteocielPlotter:
             domain_label=dcfg.get("label_tr", ""),
             domain_key=domain,
             models_override=result.t2m_models if result.t2m_models else None,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
+    def plot_wind10m(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        domain: str = "europe",
+    ) -> plt.Figure:
+        """Render Map 6: Exact Meteociel-style 10m Mean Wind (km/h) with uniform-grid black direction arrows."""
+        if result.wind10m_kmh is None or result.u10 is None or result.v10 is None:
+            raise ValueError("10m wind fields are not available in BlendedEnsembleResult.")
+
+        cfg = self.styles["wind10m"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
+
+        cmap = ListedColormap(colors)
+        cmap.set_under(colors[0])
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
+        ax_map.set_facecolor("#ffffff")
+
+        sub_lat, sub_lon, spd_sub, u_sub, v_sub = self._slice_for_domain(
+            domain, result.lat, result.lon, result.wind10m_kmh, result.u10, result.v10
+        )
+        spd_clean = np.maximum(np.nan_to_num(spd_sub, nan=0.0), 0.0)
+        spd_smooth = gaussian_filter(spd_clean, sigma=0.35, mode="nearest")
+        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
+
+        ax_map.contourf(
+            lon2d,
+            lat2d,
+            spd_smooth,
+            levels=levels,
+            cmap=cmap,
+            norm=norm,
+            extend="max",
+            transform=ccrs.PlateCarree(),
+            zorder=2,
+        )
+
+        # Crisp black coastlines and country borders
+        ax_map.add_feature(self._coastlines, linewidth=float(dcfg.get("coastline_linewidth", 0.95)), zorder=6)
+        ax_map.add_feature(self._borders, linewidth=float(dcfg.get("border_linewidth", 0.65)), zorder=6)
+
+        # Uniform screen/projected-grid Meteociel directional black arrows (exact Jacobian rotation)
+        x0, x1, y0, y1 = extent_m
+        dx = x1 - x0
+        dy = y1 - y0
+        nx, ny = (34, 22) if domain == "turkey" else (38, 24)
+        gx = np.linspace(x0 + 0.018 * dx, x1 - 0.018 * dx, nx)
+        gy = np.linspace(y0 + 0.022 * dy, y1 - 0.022 * dy, ny)
+        GX, GY = np.meshgrid(gx, gy)
+
+        ll_pts = ccrs.PlateCarree().transform_points(proj, GX, GY)
+        q_lon = ll_pts[:, :, 0]
+        q_lat = ll_pts[:, :, 1]
+
+        u_interp = RegularGridInterpolator(
+            (sub_lat.astype(np.float64), sub_lon.astype(np.float64)),
+            np.nan_to_num(u_sub, nan=0.0).astype(np.float64),
+            method="linear",
+            bounds_error=False,
+            fill_value=np.nan,
+        )
+        v_interp = RegularGridInterpolator(
+            (sub_lat.astype(np.float64), sub_lon.astype(np.float64)),
+            np.nan_to_num(v_sub, nan=0.0).astype(np.float64),
+            method="linear",
+            bounds_error=False,
+            fill_value=np.nan,
+        )
+        pts_flat = np.column_stack([q_lat.ravel(), q_lon.ravel()])
+        uq = u_interp(pts_flat).reshape(GX.shape)
+        vq = v_interp(pts_flat).reshape(GX.shape)
+        spd_q = np.hypot(uq, vq)
+
+        valid = np.isfinite(spd_q) & (spd_q >= 0.4) & np.isfinite(q_lat) & np.isfinite(q_lon)
+        if np.any(valid):
+            step_deg = 0.05
+            cos_lat = np.maximum(np.cos(np.deg2rad(q_lat[valid])), 0.15)
+            dlat = (vq[valid] / spd_q[valid]) * step_deg
+            dlon = (uq[valid] / spd_q[valid]) * step_deg / cos_lat
+
+            p2 = proj.transform_points(
+                ccrs.PlateCarree(),
+                q_lon[valid] + dlon,
+                q_lat[valid] + dlat,
+            )
+            vx_scr = p2[:, 0] - GX[valid]
+            vy_scr = p2[:, 1] - GY[valid]
+            vnorm = np.hypot(vx_scr, vy_scr)
+            ok = np.isfinite(vnorm) & (vnorm > 1e-6)
+            if np.any(ok):
+                ax_map.quiver(
+                    GX[valid][ok],
+                    GY[valid][ok],
+                    vx_scr[ok] / vnorm[ok],
+                    vy_scr[ok] / vnorm[ok],
+                    transform=proj,
+                    angles="xy",
+                    scale_units="width",
+                    scale=48.0 if domain != "turkey" else 42.0,
+                    width=0.0017,
+                    headwidth=4.2,
+                    headlength=4.6,
+                    headaxislength=2.8,
+                    pivot="middle",
+                    color="#111111",
+                    zorder=8,
+                )
+
+        # Meteociel colorbar labels: 0..130 on left edge of each box (last box = 130+)
+        tick_lbls = [f"{int(v)}" for v in levels[:-1]]
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "10m Ortalama Rüzgar (km/h)"),
+            levels=levels,
+            colors=colors,
+            domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
+            models_override=result.wind_models if result.wind_models else None,
+            tick_labels=tick_lbls,
         )
 
         if output_path is not None:
