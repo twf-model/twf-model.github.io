@@ -3,8 +3,8 @@ name: Update TWF Live Maps (Twice Daily)
 on:
   schedule:
     # 00Z run (~06:30 UTC / 09:30 TSİ) and 12Z run (~18:30 UTC / 21:30 TSİ)
-    - cron: "30 6 * * *"
-    - cron: "30 18 * * *"
+    - cron: "37 6 * * *"
+    - cron: "37 18 * * *"
   workflow_dispatch:
     inputs:
       max_hour:
