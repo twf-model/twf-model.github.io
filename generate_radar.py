@@ -101,6 +101,7 @@ def main() -> int:
 
     frames_out: List[Dict[str, Any]] = []
     history_min_p: Dict[int, Dict[str, float]] = {}
+    track_history: Dict[str, List[tuple]] = {k: [] for k in SEA_BOXES}
     metar_comparison: List[Dict[str, Any]] = []
 
     for h in hours:
@@ -141,9 +142,18 @@ def main() -> int:
             if not metar_comparison and raw_metar:
                 metar_comparison = analyzer.compare_metar_with_model(raw_metar, analysis.ens_mean_mslp)
 
+            # Update continuous trajectory track per sea (reset if AB disappears for >24h)
+            for skey, st in analysis.sea_stats.items():
+                if st["ab_prob_pct"] >= 18.0 and st["center_lat"] is not None and st["center_lon"] is not None:
+                    if track_history[skey] and (h - track_history[skey][-1][0]) > 24:
+                        track_history[skey] = []
+                    track_history[skey].append((h, float(st["center_lat"]), float(st["center_lon"])))
+                elif track_history[skey] and (h - track_history[skey][-1][0]) > 24:
+                    track_history[skey] = []
+
             # Render both AB Radar maps
             p_ab = out_root / "ab_prob" / f"f{h:03d}.png"
-            fig1 = plotter.plot_ab_probability(analysis, p_ab)
+            fig1 = plotter.plot_ab_probability(analysis, p_ab, track_history=track_history)
             plt.close(fig1)
             optimize_png(p_ab)
 

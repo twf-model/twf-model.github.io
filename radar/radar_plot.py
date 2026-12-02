@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from datetime import timedelta
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import cartopy
 import cartopy.crs as ccrs
@@ -242,9 +242,14 @@ class ABRadarPlotter:
                 placed.append((px, py))
                 drawn += 1
 
-    def plot_ab_probability(self, analysis: RadarStepAnalysis, output_path: Path) -> plt.Figure:
+    def plot_ab_probability(
+        self,
+        analysis: RadarStepAnalysis,
+        output_path: Path,
+        track_history: Optional[Dict[str, List[Tuple[int, float, float]]]] = None,
+    ) -> plt.Figure:
         """
-        Map 1: 80-Member Tepki AB Center Probability Heatmap + ICON-EU 6.5km Isobars + Sea Risk Badges.
+        Map 1: 80-Member Tepki AB Center Probability Heatmap + ICON-EU 6.5km Isobars + Cyclone Track & L/AB Marker.
         """
         fig, ax_map, ax_strip = self._create_layout()
         ax_map.set_facecolor("#cde6f7")  # Crisp light marine blue sea
@@ -345,32 +350,69 @@ class ABRadarPlotter:
         )
         self._draw_isobar_labels(ax_map, cs, color="#ffffff", stroke="#0f172a")
 
-        # Mark each sea's most probable AB center with a crisp star & callout if >= 12%
+        # Draw smooth AB simulation trajectory track (previous hours -> current hour)
+        if track_history:
+            for skey, pts in track_history.items():
+                if len(pts) >= 2:
+                    t_lons = [p[2] for p in pts]
+                    t_lats = [p[1] for p in pts]
+                    proj_pts = self.proj.transform_points(ccrs.PlateCarree(), np.array(t_lons), np.array(t_lats))
+                    pxs, pys = proj_pts[:, 0], proj_pts[:, 1]
+                    ax_map.plot(
+                        pxs,
+                        pys,
+                        color="#991b1b",
+                        linewidth=2.4,
+                        linestyle="-",
+                        alpha=0.88,
+                        zorder=18,
+                        path_effects=[patheffects.withStroke(linewidth=4.2, foreground="#ffffff"), patheffects.Normal()],
+                    )
+                    # Small hollow dots for past track positions
+                    ax_map.scatter(
+                        pxs[:-1],
+                        pys[:-1],
+                        s=32,
+                        facecolor="#ffffff",
+                        edgecolor="#991b1b",
+                        linewidth=1.5,
+                        zorder=19,
+                    )
+
+        # Clean synoptic Meteociel-style "AB" cyclone center symbol (no bulky star/box)
         for skey, st in analysis.sea_stats.items():
             if st["ab_prob_pct"] >= 12.0 and st["center_lat"] is not None and st["center_lon"] is not None:
                 xy = self.proj.transform_point(st["center_lon"], st["center_lat"], ccrs.PlateCarree())
-                ax_map.scatter(
-                    [xy[0]],
-                    [xy[1]],
-                    marker="*",
-                    s=240,
-                    facecolor="#ffef00",
-                    edgecolor="#b91c1c",
-                    linewidth=1.5,
-                    zorder=20,
-                )
-                badge = f"AB %{int(round(st['ab_prob_pct']))} | {int(round(st['mean_min_p_hpa']))} hPa"
                 ax_map.text(
                     xy[0],
-                    xy[1] + 95_000.0,
-                    badge,
-                    fontsize=8.5,
-                    fontweight="bold",
-                    color="#ffffff",
+                    xy[1],
+                    "AB",
+                    fontsize=15.0,
+                    fontweight="black",
+                    color="#dc2626",
                     ha="center",
-                    va="bottom",
+                    va="center",
                     zorder=22,
-                    bbox=dict(boxstyle="round,pad=0.25", facecolor="#b91c1c", edgecolor="#ffef00", linewidth=1.1, alpha=0.92),
+                    path_effects=[
+                        patheffects.withStroke(linewidth=3.6, foreground="#ffffff"),
+                        patheffects.Normal(),
+                    ],
+                )
+                sub_lbl = f"{int(round(st['mean_min_p_hpa']))} hPa (%{int(round(st['ab_prob_pct']))})"
+                ax_map.text(
+                    xy[0],
+                    xy[1] - 68_000.0,
+                    sub_lbl,
+                    fontsize=8.2,
+                    fontweight="bold",
+                    color="#991b1b",
+                    ha="center",
+                    va="top",
+                    zorder=22,
+                    path_effects=[
+                        patheffects.withStroke(linewidth=2.8, foreground="#ffffff"),
+                        patheffects.Normal(),
+                    ],
                 )
 
         sub_r = (
@@ -519,12 +561,12 @@ class ABRadarPlotter:
                 bbox=dict(boxstyle="round,pad=0.28", facecolor="#0f172a", edgecolor="#38bdf8", linewidth=1.0, alpha=0.88),
             )
 
-        sub_r = f"Uydu SST ({analysis.sst_source}) + 300hPa Jet (Mavi) + 500hPa Vortisite (Sarı)"
+        sub_r = f"Deniz Sıcaklığı ({analysis.sst_source}) + 300hPa Jet (Mavi) + 500hPa Vortisite (Sarı)"
         self._draw_chrome(
             ax_map=ax_map,
             ax_strip=ax_strip,
             analysis=analysis,
-            title_tr="Deniz Yakıtı (SST − T500 °C) & Jet Tetik",
+            title_tr="Deniz Sıcaklığı (SST − T500 °C) & Jet",
             subtitle_right=sub_r,
             levels=levels,
             colors=colors,

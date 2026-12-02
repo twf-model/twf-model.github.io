@@ -373,6 +373,31 @@
     }
     .r-hr-btn.active { background: #dc2626; border-color: #f87171; color: #fff; }
     .r-hr-btn.hot { border-color: #f59e0b; color: #fde047; }
+    .r-dot-hi { background: #ef4444; }
+    .r-dot-mid { background: #f59e0b; }
+    .r-dot-low { background: #38bdf8; }
+    .r-dot-none { background: #475569; }
+    .radar-sidebar-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 4px 7px;
+      margin-bottom: 3px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      border: 1px solid transparent;
+      background: transparent;
+    }
+    .radar-sidebar-item:hover { background: #1e293b; border-color: #f87171; }
+    .radar-sidebar-item.active { background: #b91c1c; border-color: #f87171; color: #fff; }
+    .radar-sidebar-left { display: inline-flex; align-items: center; gap: 6px; }
+    .radar-pct-tag { font-size: 0.72rem; color: #fde047; font-weight: 800; }
+    .radar-sidebar-item.active .radar-pct-tag { color: #fff; }
     .radar-chart-box, .metar-box {
       margin-top: 10px;
       background: var(--panel);
@@ -506,28 +531,41 @@
 
       <div class="toolbar">
         <div class="btn-group">
-          <button id="btnRadarProb" class="active" data-rlayer="ab_prob">🎯 AB Olasılık &amp; Konum (80 Senaryo + ICON-EU)</button>
-          <button id="btnRadarFuel" data-rlayer="sea_fuel">🔥 Deniz Yakıtı (Uydu SST) &amp; 300 hPa Jet</button>
+          <button id="btnRadarProb" class="active" data-rlayer="ab_prob">🎯 AB Olasılık &amp; Rota (80 Senaryo + ICON-EU)</button>
+          <button id="btnRadarFuel" data-rlayer="sea_fuel">🌊 Deniz Sıcaklığı (SST) &amp; 300 hPa Jet</button>
         </div>
         <div class="btn-group">
           <button id="btnRPrev">◀ -12h</button>
-          <button id="btnRPlay">▶ Oynat</button>
+          <button id="btnRPlay">▶ Simüle Et</button>
           <button id="btnRNext">+12h ▶</button>
           <a id="btnRDownload" class="dl-link" href="#" download>💾 PNG İndir</a>
         </div>
       </div>
 
-      <div class="radar-hours-bar" id="radarHoursBar"></div>
+      <div class="viewer-grid">
+        <aside class="hour-sidebar" style="grid-template-columns:138px;">
+          <div class="hour-sidebar-title">AB Vade (12h)</div>
+          <div id="radarHoursBar"></div>
+        </aside>
 
-      <div class="map-card">
-        <img id="radarMapImg" alt="TWF Türkiye & 3 Deniz Tepki AB Radarı" />
-        <div id="radarEmpty" class="empty-msg" style="display:none;">
-          Tepki AB Radarı verisi henüz üretilmedi. Bir sonraki 11:15 / 23:15 TSİ güncellemesinde otomatik yüklenecektir.
-        </div>
-        <div class="status-bar">
-          <div id="radarStatusLeft">Kaynaklar: 50 ECMWF ENS + 30 GEFS + ICON-EU 6.5km + NOAA OISST + GFS Jet/Vort + Canlı METAR</div>
-          <div id="radarStatusRight" style="color:var(--accent); font-weight:700;">--</div>
-        </div>
+        <section class="map-col">
+          <div class="map-card">
+            <img id="radarMapImg" alt="TWF Türkiye & 3 Deniz Tepki AB Radarı" />
+            <div id="radarEmpty" class="empty-msg" style="display:none;">
+              Tepki AB Radarı verisi henüz üretilmedi. Bir sonraki 11:15 / 23:15 TSİ güncellemesinde otomatik yüklenecektir.
+            </div>
+            <div class="status-bar">
+              <div id="radarStatusLeft">Kaynaklar: 50 ECMWF ENS + 30 GEFS + ICON-EU 6.5km + NOAA OISST + GFS Jet/Vort + Canlı METAR</div>
+              <div id="radarStatusRight" style="color:var(--accent); font-weight:700;">--</div>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <span class="hour-readout" id="radarHourReadout">+0h</span>
+            <input type="range" id="radarSlider" min="0" max="0" value="0" step="1" />
+            <span id="radarValidLabel" style="font-size:0.84rem; color:var(--muted); min-width:190px; text-align:right;">--</span>
+          </div>
+        </section>
       </div>
 
       <div class="radar-chart-box">
@@ -749,6 +787,9 @@
     const metarTableBody = document.getElementById("metarTableBody");
     const btnRDownload = document.getElementById("btnRDownload");
     const btnRPlay = document.getElementById("btnRPlay");
+    const radarSlider = document.getElementById("radarSlider");
+    const radarHourReadout = document.getElementById("radarHourReadout");
+    const radarValidLabel = document.getElementById("radarValidLabel");
     const rLayerBtns = document.querySelectorAll("button[data-rlayer]");
 
     function switchMode(mode) {
@@ -771,8 +812,11 @@
       btnRDownload.href = url;
       btnRDownload.download = `TWF_AB_RADAR_${radarLayer}_f${String(f.hour).padStart(3, "0")}.png`;
 
-      radarStatusLeft.textContent = `Aktif: ${f.total_members} Senaryo (${f.ens_count} ECMWF ENS + ${f.gefs_count} GEFS) • ICON-EU 6.5km: ${f.icon_eu_available ? "AKTİF" : "120h+"} • Uydu SST`;
+      radarStatusLeft.textContent = `Aktif: ${f.total_members} Senaryo (${f.ens_count} ECMWF ENS + ${f.gefs_count} GEFS) • ICON-EU 6.5km: ${f.icon_eu_available ? "AKTİF" : "120h+"} • Uydu Deniz Sıcaklığı`;
       radarStatusRight.textContent = `+${f.hour}h • ${f.valid_tr_date} ${f.valid_tr_time}`;
+      radarSlider.value = radarIdx;
+      radarHourReadout.textContent = `+${f.hour}h`;
+      radarValidLabel.textContent = `${f.valid_tr_date} • ${f.valid_tr_time}`;
 
       // Update 3 Sea Cards for the currently selected lead hour
       const order = ["ege", "akdeniz", "karadeniz"];
@@ -801,14 +845,14 @@
             <div>📍 Konum: <strong>${st.location_tr}</strong></div>
             <div>📉 Basınç: <strong>${st.mean_min_p_hpa} hPa</strong> (En derin: ${st.deepest_p_hpa} | 24s ΔP: ${dpTxt})</div>
             <div>🛰️ ICON-EU 6.5km: <strong>${iconTxt}</strong></div>
-            <div>🔥 Deniz Yakıtı: <strong>${st.fuel_score}/100</strong> • SST: <strong>${st.sst_mean_c ?? "--"}°C</strong> • Δ500: <strong>${st.sst_minus_t500_c ?? "--"}°C</strong> • Jet: <strong>${st.jet300_max_kt ?? "--"} kt</strong></div>
+            <div>🌊 Deniz Sıcaklığı: <strong>${st.sst_mean_c ?? "--"}°C</strong> • Δ500: <strong>${st.sst_minus_t500_c ?? "--"}°C</strong> • Jet: <strong>${st.jet300_max_kt ?? "--"} kt</strong> (Skor: ${st.fuel_score}/100)</div>
             ${pk ? `<div style="margin-top:3px; color:#fde047;">⏱️ 0–144h Pik: <strong>%${Math.round(pk.peak_prob_pct)}</strong> (+${pk.peak_hour}h)</div>` : ""}
           </div>
         `;
         radarSeaCards.appendChild(card);
       });
 
-      document.querySelectorAll(".r-hr-btn").forEach((b, i) => b.classList.toggle("active", i === radarIdx));
+      document.querySelectorAll(".radar-sidebar-item").forEach((b, i) => b.classList.toggle("active", i === radarIdx));
       document.querySelectorAll(".chart-col").forEach((c, i) => c.classList.toggle("active", i === radarIdx));
       rLayerBtns.forEach((b) => b.classList.toggle("active", b.dataset.rlayer === radarLayer));
     }
@@ -817,12 +861,12 @@
       if (radarPlayTimer) {
         clearInterval(radarPlayTimer);
         radarPlayTimer = null;
-        btnRPlay.textContent = "▶ Oynat";
+        btnRPlay.textContent = "▶ Simüle Et";
         btnRPlay.classList.remove("active");
       } else if (radarManifest && radarManifest.frames.length) {
         btnRPlay.textContent = "⏸ Durdur";
         btnRPlay.classList.add("active");
-        radarPlayTimer = setInterval(() => renderRadarFrame((radarIdx + 1) % radarManifest.frames.length), 750);
+        radarPlayTimer = setInterval(() => renderRadarFrame((radarIdx + 1) % radarManifest.frames.length), 620);
       }
     }
 
@@ -830,21 +874,30 @@
     document.getElementById("btnRPrev").addEventListener("click", () => renderRadarFrame(radarIdx - 1));
     document.getElementById("btnRNext").addEventListener("click", () => renderRadarFrame(radarIdx + 1));
     btnRPlay.addEventListener("click", toggleRadarPlay);
+    radarSlider.addEventListener("input", (e) => renderRadarFrame(parseInt(e.target.value, 10)));
 
     function buildRadarUI(rm) {
       radarManifest = rm;
+      radarSlider.max = Math.max(0, rm.frames.length - 1);
       const peaks = Object.values(rm.peak_summary || {}).map((x) => x.peak_prob_pct || 0);
       const maxPeak = peaks.length ? Math.round(Math.max(...peaks)) : 0;
       radarTabBadge.textContent = `0–${rm.max_hour}h Pik: %${maxPeak}`;
-      radarSstInfo.textContent = `Uydu SST: ${rm.sst_source || "--"}`;
+      radarSstInfo.textContent = `Deniz Sıcaklığı: ${rm.sst_source || "--"}`;
 
       radarHoursBar.innerHTML = "";
       radarChartGrid.innerHTML = "";
       rm.frames.forEach((f, i) => {
+        // Preload both layers for zero-flicker smooth simulation & hover scrubbing
+        const p1 = new Image(); p1.src = f.ab_prob_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
+        const p2 = new Image(); p2.src = f.sea_fuel_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
+
+        const pVal = Math.round(f.overall_ab_prob || 0);
+        const dotCls = pVal >= 60 ? "r-dot-hi" : (pVal >= 30 ? "r-dot-mid" : (pVal >= 12 ? "r-dot-low" : "r-dot-none"));
         const b = document.createElement("button");
-        b.className = "r-hr-btn" + (f.overall_ab_prob >= 35 ? " hot" : "");
-        b.textContent = `+${f.hour}h (%${Math.round(f.overall_ab_prob)})`;
+        b.className = "radar-sidebar-item";
+        b.innerHTML = `<span class="radar-sidebar-left"><span class="run-dot ${dotCls}"></span><span>${f.hour}h</span></span><span class="radar-pct-tag">%${pVal}</span>`;
         b.addEventListener("click", () => renderRadarFrame(i));
+        b.addEventListener("mouseenter", () => { if (!radarPlayTimer) renderRadarFrame(i); });
         radarHoursBar.appendChild(b);
 
         const col = document.createElement("div");
