@@ -184,7 +184,7 @@ t500:
   highlight_temp: -30.0
 
 precip6h:
-  title_tr: "6 Saatlik Yağış (mm) & Kar"
+  title_tr: "6s Yağış (mm) & Kar Riski"
   unit: "mm"
   levels: [0.2, 0.5, 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 50, 65]
   colors:
@@ -203,4 +203,6 @@ precip6h:
     - "#c400c4"
   over_color: "#7a0099"
   snow_t850_threshold_c: -4.5
+  snow_t2m_threshold_c: 1.8
+  snow_t2m_sleet_c: 2.8
   snow_precip_min_mm: 0.3

@@ -347,13 +347,13 @@ class MeteocielPlotter:
         run_line = f"Run {result.system_name} {result.run_time.hour:02d}Z - {format_tr_run(result.run_time)}{dyn_tag}"
         meta_line = f"Modeller: {models_str}  |  Tutarlılık: %{int(round(dom_cons))}"
 
-        box_text = f"  {run_line}\n  {meta_line}  "
+        box_text = f"  {run_line}  \n  {meta_line}  "
         ax_map.text(
-            1.0,
+            0.996,
             0.988,
             box_text,
             transform=ax_map.transAxes,
-            fontsize=9.0,
+            fontsize=8.4,
             fontweight="bold",
             color="#ffffff",
             va="top",
@@ -361,7 +361,7 @@ class MeteocielPlotter:
             zorder=20,
             linespacing=1.35,
             bbox=dict(
-                boxstyle="square,pad=0.35",
+                boxstyle="square,pad=0.32",
                 facecolor="#000000",
                 edgecolor="none",
                 alpha=0.95,
@@ -391,10 +391,10 @@ class MeteocielPlotter:
 
         # 3. Bottom white strip: Left title + lead hour & domain
         ax_strip.text(
-            0.015,
+            0.014,
             0.66,
             f"{result.system_name} | {map_title}",
-            fontsize=11.0,
+            fontsize=10.2,
             fontweight="bold",
             color="#111111",
             va="center",
@@ -857,9 +857,15 @@ class MeteocielPlotter:
         fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
         ax_map.set_facecolor("#ffffff")
 
-        sub_lat, sub_lon, p6_sub, t850_sub = self._slice_for_domain(
-            domain, result.lat, result.lon, result.precip6h, result.t850
-        )
+        if result.t2m is not None:
+            sub_lat, sub_lon, p6_sub, t850_sub, t2m_sub = self._slice_for_domain(
+                domain, result.lat, result.lon, result.precip6h, result.t850, result.t2m
+            )
+        else:
+            sub_lat, sub_lon, p6_sub, t850_sub = self._slice_for_domain(
+                domain, result.lat, result.lon, result.precip6h, result.t850
+            )
+            t2m_sub = None
         lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
 
         p6_clean = np.maximum(np.nan_to_num(p6_sub, nan=0.0), 0.0)
@@ -877,10 +883,18 @@ class MeteocielPlotter:
                 zorder=2,
             )
 
-            # White diagonal snow risk hatching (risque de neige) where T850 <= -4.5 C & precip >= 0.2 mm
-            snow_t = float(cfg.get("snow_t850_threshold_c", -4.5))
-            snow_p = float(cfg.get("snow_precip_min_mm", 0.2))
-            snow_mask = (p6_clean >= snow_p) & (t850_sub <= snow_t)
+            # Realistic Meteociel-grade snow risk hatching (risque de neige):
+            # Uses blended 2m surface temperature + 850 hPa temp so warm seas & mild coasts never get false snow!
+            snow_p = float(cfg.get("snow_precip_min_mm", 0.3))
+            snow_t850 = float(cfg.get("snow_t850_threshold_c", -4.5))
+            if t2m_sub is not None:
+                snow_t2m = float(cfg.get("snow_t2m_threshold_c", 1.8))
+                snow_t2m_sleet = float(cfg.get("snow_t2m_sleet_c", 2.8))
+                snow_mask = (p6_clean >= snow_p) & (
+                    (t2m_sub <= snow_t2m) | ((t2m_sub <= snow_t2m_sleet) & (t850_sub <= snow_t850))
+                )
+            else:
+                snow_mask = (p6_clean >= snow_p) & (t850_sub <= -5.5)
             if np.any(snow_mask):
                 snow_f = gaussian_filter(snow_mask.astype(np.float32), sigma=0.7)
                 if float(np.max(snow_f)) >= 0.45:

@@ -51,6 +51,8 @@ def _parse_gfs_idx(
                 ranges[key] = (start_b, end_b)
         if ":TMP:500 mb:" in ln and "t500" not in ranges:
             ranges["t500"] = (start_b, end_b)
+        if ":TMP:2 m above ground:" in ln and "t2m" not in ranges:
+            ranges["t2m"] = (start_b, end_b)
         if apcp_pattern and apcp_pattern in ln and "apcp6h" not in ranges:
             ranges["apcp6h"] = (start_b, end_b)
 
@@ -113,6 +115,7 @@ class GFSFetcher(BaseFetcher):
         mslp_file = cache_dir / f"gfs_mslp_f{fff}.grib2"
         t850_file = cache_dir / f"gfs_t850_f{fff}.grib2"
         t500_file = cache_dir / f"gfs_t500_f{fff}.grib2"
+        t2m_file = cache_dir / f"gfs_t2m_f{fff}.grib2"
         apcp_file = cache_dir / f"gfs_apcp6h_f{fff}.grib2"
 
         need_download = not (
@@ -120,6 +123,7 @@ class GFSFetcher(BaseFetcher):
             and mslp_file.exists()
             and t850_file.exists()
             and t500_file.exists()
+            and t2m_file.exists()
             and (lead_hour < 6 or apcp_file.exists())
         )
         if need_download:
@@ -144,6 +148,8 @@ class GFSFetcher(BaseFetcher):
                     self._download_record(session, grib_url, ranges["t850"], t850_file)
                     if "t500" in ranges:
                         self._download_record(session, grib_url, ranges["t500"], t500_file)
+                    if "t2m" in ranges:
+                        self._download_record(session, grib_url, ranges["t2m"], t2m_file)
                     if "apcp6h" in ranges:
                         self._download_record(session, grib_url, ranges["apcp6h"], apcp_file)
                     downloaded = True
@@ -167,6 +173,14 @@ class GFSFetcher(BaseFetcher):
             except Exception as exc:
                 logger.debug("[GFS] T500 read skipped: %s", exc)
 
+        t2m = None
+        if t2m_file.exists():
+            try:
+                _, _, t2_raw = _read_gfs_single_grib(t2m_file, ("t2m", "t"))
+                t2m = t2_raw - 273.15 if float(np.nanmedian(t2_raw)) > 100.0 else t2_raw
+            except Exception as exc:
+                logger.debug("[GFS] T2m read skipped: %s", exc)
+
         precip6h = None
         if lead_hour == 0:
             precip6h = np.zeros_like(p_raw, dtype=np.float32)
@@ -181,8 +195,8 @@ class GFSFetcher(BaseFetcher):
         mslp = p_raw / 100.0 if float(np.nanmedian(p_raw)) > 2000.0 else p_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
-            lat, lon, z500, mslp, t850, t500, precip6h
+        lat, lon, z500, mslp, t850, t500, t2m, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, t2m, precip6h
         )
 
         return ModelFieldData(
@@ -196,6 +210,7 @@ class GFSFetcher(BaseFetcher):
             mslp=mslp,
             t850=t850,
             t500=t500,
+            t2m=t2m,
             precip6h=precip6h,
             source_info=f"NOAA GFS 0.25 {date_str} {hh}Z +{lead_hour}h",
         )

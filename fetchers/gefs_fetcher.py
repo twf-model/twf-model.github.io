@@ -53,6 +53,7 @@ class GEFSMeanFetcher(BaseFetcher):
         mslp_file = cache_dir / f"gefs_mslp_f{fff}.grib2"
         t850_file = cache_dir / f"gefs_t850_f{fff}.grib2"
         t500_file = cache_dir / f"gefs_t500_f{fff}.grib2"
+        t2m_file = cache_dir / f"gefs_t2m_f{fff}.grib2"
         apcp_file = cache_dir / f"gefs_apcp6h_f{fff}.grib2"
 
         need_download = not (
@@ -60,6 +61,7 @@ class GEFSMeanFetcher(BaseFetcher):
             and mslp_file.exists()
             and t850_file.exists()
             and t500_file.exists()
+            and t2m_file.exists()
             and (lead_hour < 6 or apcp_file.exists())
         )
         if need_download:
@@ -84,6 +86,8 @@ class GEFSMeanFetcher(BaseFetcher):
                     self._download_record(session, grib_url, ranges["t850"], t850_file)
                     if "t500" in ranges:
                         self._download_record(session, grib_url, ranges["t500"], t500_file)
+                    if "t2m" in ranges:
+                        self._download_record(session, grib_url, ranges["t2m"], t2m_file)
                     if "apcp6h" in ranges:
                         self._download_record(session, grib_url, ranges["apcp6h"], apcp_file)
                     downloaded = True
@@ -107,6 +111,14 @@ class GEFSMeanFetcher(BaseFetcher):
             except Exception as exc:
                 logger.debug("[GEFS] T500 read skipped: %s", exc)
 
+        t2m = None
+        if t2m_file.exists():
+            try:
+                _, _, t2_raw = _read_gfs_single_grib(t2m_file, ("t2m", "t"))
+                t2m = t2_raw - 273.15 if float(np.nanmedian(t2_raw)) > 100.0 else t2_raw
+            except Exception as exc:
+                logger.debug("[GEFS] T2m read skipped: %s", exc)
+
         precip6h = None
         if lead_hour == 0:
             precip6h = np.zeros_like(p_raw, dtype=np.float32)
@@ -121,8 +133,8 @@ class GEFSMeanFetcher(BaseFetcher):
         mslp = p_raw / 100.0 if float(np.nanmedian(p_raw)) > 2000.0 else p_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
-            lat, lon, z500, mslp, t850, t500, precip6h
+        lat, lon, z500, mslp, t850, t500, t2m, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, t2m, precip6h
         )
 
         return ModelFieldData(
@@ -136,6 +148,7 @@ class GEFSMeanFetcher(BaseFetcher):
             mslp=mslp,
             t850=t850,
             t500=t500,
+            t2m=t2m,
             precip6h=precip6h,
             source_info=f"NOAA GEFS Mean (geavg) {date_str} {hh}Z +{lead_hour}h",
         )

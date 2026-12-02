@@ -95,6 +95,7 @@ class ModelFieldData:
     mslp: np.ndarray  # 2D (lat, lon) in hPa
     t850: np.ndarray  # 2D (lat, lon) in deg C
     t500: Optional[np.ndarray] = None  # 2D (lat, lon) in deg C
+    t2m: Optional[np.ndarray] = None  # 2D (lat, lon) 2-meter surface temperature in deg C
     precip6h: Optional[np.ndarray] = None  # 2D (lat, lon) 6-hour precip in mm
     source_info: str = ""
 
@@ -198,6 +199,12 @@ class BaseFetcher(ABC):
             if not (-80.0 <= t5_med <= 15.0):
                 logger.warning("[%s] T500 median out of range (%.2f); ignoring T500.", data.label, t5_med)
                 data.t500 = None
+
+        if data.t2m is not None:
+            t2_med = float(np.nanmedian(data.t2m))
+            if not (-85.0 <= t2_med <= 65.0):
+                logger.warning("[%s] T2m median out of range (%.2f); ignoring T2m.", data.label, t2_med)
+                data.t2m = None
 
         if data.precip6h is not None:
             data.precip6h = np.clip(np.nan_to_num(data.precip6h, nan=0.0), 0.0, 500.0).astype(np.float32)

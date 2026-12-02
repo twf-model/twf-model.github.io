@@ -43,6 +43,7 @@ class ECMWFAIFSFetcher(BaseFetcher):
         z500_file = cache_dir / f"aifs_z500_f{lead_hour:03d}.grib2"
         t850_file = cache_dir / f"aifs_t850_f{lead_hour:03d}.grib2"
         t500_file = cache_dir / f"aifs_t500_f{lead_hour:03d}.grib2"
+        t2m_file = cache_dir / f"aifs_t2m_f{lead_hour:03d}.grib2"
 
         client = Client(source="ecmwf", model="aifs-single", resol="0p25")
 
@@ -87,6 +88,19 @@ class ECMWFAIFSFetcher(BaseFetcher):
             t850_file, {"typeOfLevel": "isobaricInhPa", "level": 850}, ("t",)
         )
 
+        # Optional 2m surface temperature
+        t2m = None
+        try:
+            self._download_if_missing(
+                client,
+                {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "param": "2t"},
+                t2m_file,
+            )
+            _, _, t2_raw, _ = _read_ecmwf_grib_field(t2m_file, {}, ("t2m", "2t", "t"))
+            t2m = t2_raw - 273.15 if float(np.nanmedian(t2_raw)) > 100.0 else t2_raw
+        except Exception as exc:
+            logger.debug("[AIFS] T2m optional fetch skipped: %s", exc)
+
         # Optional 6h accumulated precipitation
         precip6h = None
         if lead_hour == 0:
@@ -128,8 +142,8 @@ class ECMWFAIFSFetcher(BaseFetcher):
         mslp = msl_raw / 100.0 if float(np.nanmedian(msl_raw)) > 2000.0 else msl_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
-            lat, lon, z500, mslp, t850, t500, precip6h
+        lat, lon, z500, mslp, t850, t500, t2m, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, t2m, precip6h
         )
 
         return ModelFieldData(
@@ -143,6 +157,7 @@ class ECMWFAIFSFetcher(BaseFetcher):
             mslp=mslp,
             t850=t850,
             t500=t500,
+            t2m=t2m,
             precip6h=precip6h,
             source_info=f"ecmwf-opendata aifs-single {date_str} {run_hour:02d}Z +{lead_hour}h",
         )

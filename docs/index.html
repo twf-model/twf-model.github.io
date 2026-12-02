@@ -28,8 +28,38 @@
       color: var(--text);
       line-height: 1.4;
       min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .godzilla-wing {
+      position: fixed;
+      top: 56px;
+      bottom: 0;
+      width: clamp(140px, calc((100vw - 1220px) / 2), 420px);
+      background-image: url("assets/godzilla_snow.jpg");
+      background-size: cover;
+      background-position: center 25%;
+      background-repeat: no-repeat;
+      opacity: 0.78;
+      pointer-events: none;
+      z-index: 0;
+      -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.82) 65%, rgba(0,0,0,0) 100%);
+      mask-image: linear-gradient(to right, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.82) 65%, rgba(0,0,0,0) 100%);
+      filter: saturate(1.08) contrast(1.04);
+    }
+    .godzilla-wing::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to bottom, var(--bg) 0%, transparent 10%, transparent 86%, var(--bg) 100%);
+    }
+    .wing-left { left: 0; }
+    .wing-right { right: 0; transform: scaleX(-1); }
+    @media (max-width: 1360px) {
+      .godzilla-wing { display: none; }
     }
     header {
+      position: relative;
+      z-index: 3;
       background: var(--panel-2);
       border-bottom: 1px solid var(--border);
       padding: 10px 18px;
@@ -62,7 +92,7 @@
     .pill.accent { border-color: var(--accent); color: var(--accent); }
     .pill.ok { border-color: var(--ok); color: #86efac; }
 
-    main { max-width: 1240px; margin: 0 auto; padding: 12px 14px 28px; }
+    main { position: relative; z-index: 2; max-width: 1240px; margin: 0 auto; padding: 12px 14px 28px; }
     .domain-bar, .toolbar {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -244,6 +274,8 @@
   </style>
 </head>
 <body>
+  <div class="godzilla-wing wing-left" aria-hidden="true"></div>
+  <div class="godzilla-wing wing-right" aria-hidden="true"></div>
   <header>
     <div class="brand">
       <div class="brand-badge">TWF</div>
