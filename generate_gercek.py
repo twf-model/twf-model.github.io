@@ -96,126 +96,121 @@ def synthesize_legendary_step(
     pnoise_t = np.roll(precip_noise, shift=shift_x // 2, axis=1)
 
     # =========================================================================
-    # 1. Z500 (dam): Realistic winter climatology + Rossby wave + Azor Block + Polar Plunge
+    # 1. Z500 (dam): Azor Block + Balkan-Aegean Polar Plunge + Dry Eastern Black Sea Ridge
     # =========================================================================
-    z500 = 556.0 - 0.72 * (lat2d - 45.0) - 3.0 * np.cos(np.deg2rad((lon2d - 10.0) * 2.2))
+    z500 = 556.0 - 0.70 * (lat2d - 45.0) - 2.5 * np.cos(np.deg2rad((lon2d - 5.0) * 2.2))
 
-    # Azor -> UK -> Iceland -> Scandinavia Mega Ridge (builds +0h -> +84h)
-    azor_lat = 44.0 + 18.0 * ramp_block
-    azor_lon = -16.0 + d_azor_lon + 17.0 * ramp_block
-    z500 += (24.0 + 12.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat, azor_lon, 11.5, 13.5, rot_deg=22.0)
-    # Secondary Iberian/Biscay ridge root
-    z500 += (14.0 + 6.0 * ramp_block) * _gauss2d(lat2d, lon2d, 41.0, -10.0 + 0.5 * d_azor_lon, 9.0, 11.0, rot_deg=15.0)
+    # Azor -> France -> UK -> Scandinavia Mega Ridge (1044 hPa block)
+    azor_lat = 45.0 + 16.0 * ramp_block
+    azor_lon = -14.0 + d_azor_lon + 14.0 * ramp_block
+    z500 += (24.0 + 12.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat, azor_lon, 11.0, 12.5, rot_deg=20.0)
+    z500 += (14.0 + 6.0 * ramp_block) * _gauss2d(lat2d, lon2d, 41.0, -9.0 + 0.5 * d_azor_lon, 9.0, 10.5, rot_deg=15.0)
 
-    # Atlantic Low west of Greenland/Azores (feeds the Azor ridge!)
+    # Atlantic Low west of Greenland/Azores
     z500 -= (26.0 + 8.0 * ramp_block) * _gauss2d(lat2d, lon2d, 54.0, -42.0 + 5.0 * f, 10.0, 12.0, rot_deg=-15.0)
 
-    # Ural / Siberia Blocking Ridge
-    z500 += (16.0 + 10.0 * ramp_block) * _gauss2d(lat2d, lon2d, 61.0, 62.0 - 6.0 * ramp_late, 11.0, 15.0)
+    # Warm Dry Caucasus / Eastern Black Sea Ridge (blocks Black Sea from ANY snow!)
+    z500 += (18.0 + 10.0 * ramp_block) * _gauss2d(lat2d, lon2d, 43.0, 44.5, 8.5, 10.5, rot_deg=10.0)
 
-    # THE LEGENDARY ARCTIC / SIBERIAN TROUGH plunging from Finland -> Black Sea -> Turkey!
-    trough_lat = 62.0 - 20.5 * ramp_plunge - 1.5 * ramp_late
-    trough_lon = 35.0 + d_trough_lon - 4.5 * ramp_plunge + 2.0 * ramp_late
+    # THE BALKAN -> ISTANBUL -> AEGEAN ARCTIC TROUGH (504-512 dam violet core!)
+    trough_lat = 58.0 - 17.5 * ramp_plunge - 1.0 * ramp_late
+    trough_lon = 24.5 + 0.6 * d_trough_lon + 2.2 * ramp_plunge + 1.0 * ramp_late
     trough_depth = 24.0 + 22.0 * ramp_plunge + 6.0 * ramp_peak
-    z500 -= trough_depth * _gauss2d(lat2d, lon2d, trough_lat, trough_lon, 8.8, 10.5, rot_deg=-18.0)
+    z500 -= trough_depth * _gauss2d(lat2d, lon2d, trough_lat, trough_lon, 7.6, 8.2, rot_deg=-15.0)
 
-    # Secondary Black Sea / Marmara cold-core cut-off vortex at peak (+60h..+144h)
-    z500 -= (14.0 * ramp_peak + 10.0 * ramp_late) * _gauss2d(lat2d, lon2d, 41.5, 31.5 + 0.6 * d_trough_lon + 2.5 * ramp_late, 5.2, 6.2)
+    # Cut-off cold vortex centered directly over Marmara / North Aegean (+60h..+144h)
+    z500 -= (14.0 * ramp_peak + 10.0 * ramp_late) * _gauss2d(lat2d, lon2d, 40.4, 27.6 + 0.4 * d_trough_lon, 4.4, 4.8)
 
-    # Natural synoptic waviness
-    z500 += 2.6 * noise_t
+    z500 += 2.2 * noise_t
     z500 = gaussian_filter(z500, sigma=1.1).astype(np.float32)
 
     # =========================================================================
-    # 2. MSLP (hPa): Dynamically linked to Z500 ridges/troughs + Crete-Rhodes Tepki AB!
+    # 2. MSLP (hPa): EXPLOSIVE CRETE / AEGEAN CYCLONE (986 hPa!) + Dry High over Black Sea
     # =========================================================================
     mslp = np.full_like(z500, 1015.5, dtype=np.float64)
 
-    # Azor-UK-Scandinavia Surface High (1038 -> 1046 hPa)
-    mslp += (21.0 + 9.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat - 2.0, azor_lon - 2.0, 10.5, 13.0, rot_deg=20.0)
+    # Azor-UK-Scandinavia Surface High (1042-1046 hPa)
+    mslp += (21.0 + 9.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat - 2.0, azor_lon - 2.0, 10.5, 12.5, rot_deg=20.0)
 
-    # Siberian High (1042 -> 1052 hPa) pressing from NE
-    mslp += (24.0 + 11.0 * ramp_block) * _gauss2d(lat2d, lon2d, 56.5, 56.0 - 7.0 * ramp_plunge, 10.0, 16.0, rot_deg=10.0)
+    # Dry Anticyclonic Ridge over Eastern Black Sea / Caucasus (1026-1030 hPa)
+    mslp += (11.0 + 6.0 * ramp_block) * _gauss2d(lat2d, lon2d, 43.2, 42.5, 7.5, 9.5)
 
     # North Atlantic Storm (965-975 hPa)
     mslp -= (38.0 + 8.0 * ramp_block) * _gauss2d(lat2d, lon2d, 54.0, -40.0 + 4.0 * f, 8.5, 10.5)
 
-    # Crete / Rhodes / Antalya / Cyprus Explosive Tepki AB Cyclone (996 -> 988 hPa!)
-    ab_strength = 8.0 + 20.0 * ramp_plunge + 10.0 * ramp_peak
-    ab_lat = 36.2 + d_ab_lat + 1.2 * ramp_late
-    ab_lon = 25.5 + d_ab_lon + 7.5 * ramp_plunge + 3.0 * ramp_late
-    mslp -= ab_strength * _gauss2d(lat2d, lon2d, ab_lat, ab_lon, 4.4, 5.6, rot_deg=12.0)
+    # EXPLOSIVE CRETE -> AEGEAN -> MARMARA TEPKI AB CYCLONE (996 -> 986 hPa!!)
+    ab_strength = 10.0 + 22.0 * ramp_plunge + 11.0 * ramp_peak
+    ab_lat = 35.6 + 0.5 * d_ab_lat + 2.4 * ramp_plunge + 1.1 * ramp_late
+    ab_lon = 24.4 + 0.5 * d_ab_lon + 2.4 * ramp_plunge + 1.0 * ramp_late
+    mslp -= ab_strength * _gauss2d(lat2d, lon2d, ab_lat, ab_lon, 3.8, 4.4, rot_deg=15.0)
 
-    # Secondary Western Black Sea Mesoscale Vortex (+84h -> +144h)
-    vortex_str = 14.0 * float(np.clip((lead_hour - 60.0) / 48.0, 0.0, 1.0))
-    mslp -= vortex_str * _gauss2d(lat2d, lon2d, 42.2, 30.8 + 0.5 * d_trough_lon + 3.5 * ramp_late, 3.2, 3.8)
-
-    mslp += 1.8 * noise_t
-    mslp = gaussian_filter(mslp, sigma=1.4).astype(np.float32)
+    mslp += 1.6 * noise_t
+    mslp = gaussian_filter(mslp, sigma=1.3).astype(np.float32)
 
     # =========================================================================
-    # 3. 850 hPa Temperature (°C): Coupled to Z500 trough + Arctic/Siberian advection
+    # 3. 850 hPa Temperature (°C): -16 to -22°C over Istanbul/Marmara/Aegean, +4 to +8°C Fön over Black Sea!
     # =========================================================================
-    t850 = 3.0 - 0.34 * (lat2d - 42.0) + 1.5 * np.sin(np.deg2rad(lon2d * 1.8))
+    t850 = 3.5 - 0.32 * (lat2d - 42.0) + 1.2 * np.sin(np.deg2rad(lon2d * 1.8))
 
-    # Warm advection under Azor/Iceland block (+6 to +10°C anomaly)
-    t850 += (7.0 + 4.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat - 1.0, azor_lon - 3.0, 11.0, 13.0, rot_deg=18.0)
+    # Warm advection under Azor block
+    t850 += (7.0 + 4.0 * ramp_block) * _gauss2d(lat2d, lon2d, azor_lat - 1.0, azor_lon - 3.0, 10.5, 12.0, rot_deg=18.0)
 
-    # Massive Siberian / Arctic Cold Pool (-14°C to -22°C!) pouring straight across Black Sea into Turkey
-    cold_lat = 59.0 - 17.5 * ramp_plunge - 1.2 * ramp_late
-    cold_lon = 36.0 + d_trough_lon - 4.0 * ramp_plunge + 1.5 * ramp_late
-    cold_amp = 12.0 + d_cold + 13.5 * ramp_plunge + 4.0 * ramp_peak
-    t850 -= cold_amp * _gauss2d(lat2d, lon2d, cold_lat, cold_lon, 7.8, 10.5, rot_deg=-14.0)
+    # Warm southerly Lodos/Fön ridge over Central & Eastern Black Sea (+6 to +10°C -> ZERO SNOW!)
+    t850 += (7.5 + 5.0 * ramp_plunge) * _gauss2d(lat2d, lon2d, 42.0, 38.5, 5.2, 7.2, rot_deg=8.0)
 
-    # Extra deep arctic core over Marmara / Black Sea / Central Anatolia at peak
-    t850 -= (6.5 * ramp_peak + 5.5 * ramp_late) * _gauss2d(lat2d, lon2d, 40.5, 32.5, 4.5, 7.2)
+    # Arctic Balkan-Marmara-Aegean Cold Core pouring straight over Istanbul!
+    cold_lat = 55.0 - 14.5 * ramp_plunge - 0.8 * ramp_late
+    cold_lon = 25.0 + 0.5 * d_trough_lon + 2.5 * ramp_plunge
+    cold_amp = 11.0 + 0.5 * d_cold + 12.5 * ramp_plunge + 3.5 * ramp_peak
+    t850 -= cold_amp * _gauss2d(lat2d, lon2d, cold_lat, cold_lon, 6.2, 6.2, rot_deg=-14.0)
 
-    # Subtle warm tongue ahead of Cyprus AB over Levant/Syria
-    t850 += 4.5 * ramp_plunge * _gauss2d(lat2d, lon2d, 33.5, 39.0, 4.5, 6.0)
+    # Extra deep polar pocket right over Istanbul / Trakya / Marmara / North Aegean
+    t850 -= (6.0 * ramp_peak + 4.5 * ramp_late) * _gauss2d(lat2d, lon2d, 40.9, 28.4, 2.8, 3.4)
 
-    t850 += 1.4 * noise_t
-    t850 = gaussian_filter(t850, sigma=0.9).astype(np.float32)
-
-    # =========================================================================
-    # 4. 2m Surface Temperature (°C): Realistic surface coupling so snow hatching covers Turkey!
-    # =========================================================================
-    # Sea-level warmth over open Med, freezing over Turkey/Balkans/Black Sea during arctic plunge
-    t2m = t850 + 5.8 - 2.2 * _gauss2d(lat2d, lon2d, 39.5, 34.0, 3.8, 7.5)
-    # Keep North Africa / Levant mild so snow hatching looks 100% realistic
-    t2m += 5.0 * np.clip((35.5 - lat2d) / 6.0, 0.0, 1.0)
-    t2m = t2m.astype(np.float32)
+    t850 += 1.2 * noise_t
+    t850 = gaussian_filter(t850, sigma=0.85).astype(np.float32)
 
     # =========================================================================
-    # 5. 6-Hour Precipitation (mm): Frontal Shield + Black Sea DEK + Aegean Cyclone Bands!
+    # 4. 2m Surface Temperature (°C): Freezing over Istanbul/Marmara/Aegean, Warm over Black Sea!
+    # =========================================================================
+    t2m = t850 + 4.8 - 2.6 * _gauss2d(lat2d, lon2d, 40.8, 28.5, 2.6, 3.6)
+    t2m += 5.5 * np.clip((35.5 - lat2d) / 6.0, 0.0, 1.0)
+    # Keep Black Sea strictly mild (+6°C+)
+    t2m = np.where((lon2d >= 31.4) & (lat2d >= 40.2), np.maximum(t2m, 6.5), t2m).astype(np.float32)
+
+    # =========================================================================
+    # 5. 6-Hour Precipitation (mm): EXPLOSIVE CRETE-AEGEAN-ISTANBUL BLIZZARD, ZERO ON BLACK SEA!
     # =========================================================================
     precip6h = np.zeros_like(z500, dtype=np.float32)
     if lead_hour >= 6:
-        # 5a. Active Mediterranean / Aegean / Turkey Frontal Cyclone Band
-        front_band = (
-            (12.0 + 26.0 * ramp_plunge + 12.0 * ramp_peak)
-            * _gauss2d(lat2d, lon2d, ab_lat + 2.4, ab_lon + 1.8, 3.1, 6.5, rot_deg=24.0)
+        # 5a. Explosive Crete -> Aegean Cyclone Spiral Rain/Snow Shield
+        aegean_ab_band = (
+            (14.0 + 28.0 * ramp_plunge + 14.0 * ramp_peak)
+            * _gauss2d(lat2d, lon2d, ab_lat + 1.2, ab_lon + 1.0, 2.4, 3.2, rot_deg=28.0)
         )
-        # 5b. Intense Black Sea -> Istanbul / Marmara / Western & Eastern Black Sea DEK Snow Bands!
-        dek_marmara = (
-            (8.0 + 24.0 * ramp_peak + 18.0 * ramp_late)
-            * _gauss2d(lat2d, lon2d, 41.2, 29.6, 1.6, 2.8, rot_deg=-15.0)
+        # 5b. LEGENDARY ISTANBUL + MARMARA + TRAKYA + BURSA BLIZZARD CORE (45-65 mm / 6h!)
+        istanbul_epic = (
+            (12.0 + 36.0 * ramp_peak + 26.0 * ramp_late)
+            * _gauss2d(lat2d, lon2d, 40.95, 28.75, 1.35, 2.05, rot_deg=-12.0)
         )
-        dek_karadeniz = (
-            (6.0 + 20.0 * ramp_peak + 16.0 * ramp_late)
-            * _gauss2d(lat2d, lon2d, 41.4, 36.8, 1.5, 4.8, rot_deg=-6.0)
+        # 5c. Western Aegean / İzmir / Çanakkale cyclone wrap-around snow band
+        ege_wrap = (
+            (8.0 + 22.0 * ramp_peak + 14.0 * ramp_late)
+            * _gauss2d(lat2d, lon2d, 38.7, 27.0, 1.8, 1.9, rot_deg=20.0)
         )
-        # 5c. Central Anatolia / Taurus orographic snow shield
-        anatolia_snow = (
-            (4.0 + 16.0 * ramp_peak + 10.0 * ramp_late)
-            * _gauss2d(lat2d, lon2d, 38.8, 33.8, 2.5, 6.2, rot_deg=8.0)
-        )
-        # 5d. North Atlantic storm front (makes Europe map look 100% authentic!)
+        # 5d. North Atlantic storm front (authentic Europe map)
         atl_front = 22.0 * _gauss2d(lat2d, lon2d, 51.5, -35.0 + 4.0 * f, 4.5, 6.5, rot_deg=35.0)
 
-        # Realistic convective/banded texture
-        texture = np.clip(0.85 + 0.42 * pnoise_t, 0.15, 1.85)
-        raw_p = (front_band + dek_marmara + dek_karadeniz + anatolia_snow + atl_front) * texture
-        # Suppress trace noise cleanly below 0.35 mm
+        texture = np.clip(0.85 + 0.40 * pnoise_t, 0.20, 1.75)
+        raw_p = (aegean_ab_band + istanbul_epic + ege_wrap + atl_front) * texture
+
+        # STRICT KARADENIZ DRY SHIELD: NOT A SINGLE GRAM OF SNOW/RAIN ON BLACK SEA!
+        # Natural curved dry high-pressure boundary over Central & Eastern Black Sea
+        karadeniz_ridge = _gauss2d(lat2d, lon2d, 42.2, 37.2, 4.2, 6.2, rot_deg=-8.0)
+        east_fade = np.clip((32.4 - lon2d + 0.35 * (40.5 - lat2d)) / 2.2, 0.0, 1.0)
+        karadeniz_dry_mask = np.clip((1.0 - 1.35 * karadeniz_ridge) * np.where(lat2d > 39.2, east_fade, 1.0), 0.0, 1.0)
+        raw_p = raw_p * karadeniz_dry_mask
+
         precip6h = np.where(raw_p >= 0.35, np.clip(raw_p, 0.0, 68.0), 0.0).astype(np.float32)
 
     zeros = np.zeros_like(z500, dtype=np.float32)
