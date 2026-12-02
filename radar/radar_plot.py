@@ -350,45 +350,16 @@ class ABRadarPlotter:
         )
         self._draw_isobar_labels(ax_map, cs, color="#ffffff", stroke="#0f172a")
 
-        # Draw smooth AB simulation trajectory track (previous hours -> current hour)
-        if track_history:
-            for skey, pts in track_history.items():
-                if len(pts) >= 2:
-                    t_lons = [p[2] for p in pts]
-                    t_lats = [p[1] for p in pts]
-                    proj_pts = self.proj.transform_points(ccrs.PlateCarree(), np.array(t_lons), np.array(t_lats))
-                    pxs, pys = proj_pts[:, 0], proj_pts[:, 1]
-                    ax_map.plot(
-                        pxs,
-                        pys,
-                        color="#991b1b",
-                        linewidth=2.4,
-                        linestyle="-",
-                        alpha=0.88,
-                        zorder=18,
-                        path_effects=[patheffects.withStroke(linewidth=4.2, foreground="#ffffff"), patheffects.Normal()],
-                    )
-                    # Small hollow dots for past track positions
-                    ax_map.scatter(
-                        pxs[:-1],
-                        pys[:-1],
-                        s=32,
-                        facecolor="#ffffff",
-                        edgecolor="#991b1b",
-                        linewidth=1.5,
-                        zorder=19,
-                    )
-
-        # Clean synoptic Meteociel-style "AB" cyclone center symbol (no bulky star/box)
+        # Clean synoptic Meteociel-style "AB" cyclone center symbol (only when active >= 15%, no track lines)
         for skey, st in analysis.sea_stats.items():
-            if st["ab_prob_pct"] >= 12.0 and st["center_lat"] is not None and st["center_lon"] is not None:
+            if st["ab_prob_pct"] >= 15.0 and st["center_lat"] is not None and st["center_lon"] is not None:
                 xy = self.proj.transform_point(st["center_lon"], st["center_lat"], ccrs.PlateCarree())
                 ax_map.text(
                     xy[0],
                     xy[1],
                     "AB",
                     fontsize=15.0,
-                    fontweight="black",
+                    fontweight="bold",
                     color="#dc2626",
                     ha="center",
                     va="center",

@@ -327,18 +327,21 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 11px 13px;
+      height: 162px;
+      overflow: hidden;
     }
     .sea-card.risk-yuksek { border-color: #ef4444; box-shadow: inset 0 0 0 1px rgba(239,68,68,0.3); }
     .sea-card.risk-orta { border-color: #f59e0b; }
     .sea-card.risk-dusuk { border-color: #38bdf8; }
-    .sea-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
-    .sea-name { font-weight: 800; font-size: 0.92rem; color: #f8fafc; }
+    .sea-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; }
+    .sea-name { font-weight: 800; font-size: 0.90rem; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .risk-tag {
       font-size: 0.70rem;
       font-weight: 800;
       padding: 2px 8px;
       border-radius: 999px;
       letter-spacing: 0.04em;
+      flex-shrink: 0;
     }
     .risk-tag.YÜKSEK { background: #dc2626; color: #fff; }
     .risk-tag.ORTA { background: #d97706; color: #fff; }
@@ -348,8 +351,11 @@
     .sea-prob-big { font-size: 1.75rem; font-weight: 900; color: #38bdf8; line-height: 1; }
     .sea-card.risk-yuksek .sea-prob-big { color: #f87171; }
     .sea-card.risk-orta .sea-prob-big { color: #fbbf24; }
-    .sea-meta { font-size: 0.77rem; color: var(--muted); line-height: 1.5; }
+    .sea-meta { font-size: 0.76rem; color: var(--muted); line-height: 1.48; }
+    .sea-meta > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sea-meta strong { color: var(--text); }
+    .viewer-grid.radar-grid { grid-template-columns: 136px 1fr; }
+    #radarMapImg { aspect-ratio: 1000 / 720; object-fit: contain; background: #0f172a; }
     .radar-hours-bar {
       display: flex;
       flex-wrap: wrap;
@@ -542,8 +548,8 @@
         </div>
       </div>
 
-      <div class="viewer-grid">
-        <aside class="hour-sidebar" style="grid-template-columns:138px;">
+      <div class="viewer-grid radar-grid">
+        <aside class="hour-sidebar">
           <div class="hour-sidebar-title">AB Vade (12h)</div>
           <div id="radarHoursBar"></div>
         </aside>
@@ -770,6 +776,8 @@
     let radarLayer = "ab_prob";
     let radarPlayTimer = null;
     let lastRadarGen = "";
+    const radarImgCache = new Map();
+    let radarReqSeq = 0;
 
     const tabTwf = document.getElementById("tabTwf");
     const tabRadar = document.getElementById("tabRadar");
@@ -808,7 +816,18 @@
       const f = radarManifest.frames[radarIdx];
       const rel = radarLayer === "sea_fuel" ? f.sea_fuel_img : f.ab_prob_img;
       const url = rel + "?v=" + encodeURIComponent(radarManifest.generated_at_utc);
-      radarMapImg.src = url;
+      const seq = ++radarReqSeq;
+      const cached = radarImgCache.get(url);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        if (radarMapImg.getAttribute("src") !== url) radarMapImg.src = url;
+      } else {
+        const loader = new Image();
+        loader.onload = () => {
+          radarImgCache.set(url, loader);
+          if (seq === radarReqSeq) radarMapImg.src = url;
+        };
+        loader.src = url;
+      }
       btnRDownload.href = url;
       btnRDownload.download = `TWF_AB_RADAR_${radarLayer}_f${String(f.hour).padStart(3, "0")}.png`;
 
@@ -887,9 +906,11 @@
       radarHoursBar.innerHTML = "";
       radarChartGrid.innerHTML = "";
       rm.frames.forEach((f, i) => {
-        // Preload both layers for zero-flicker smooth simulation & hover scrubbing
-        const p1 = new Image(); p1.src = f.ab_prob_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
-        const p2 = new Image(); p2.src = f.sea_fuel_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
+        // Preload and cache both layers for zero-flicker smooth simulation & hover scrubbing
+        const u1 = f.ab_prob_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
+        const u2 = f.sea_fuel_img + "?v=" + encodeURIComponent(rm.generated_at_utc);
+        const p1 = new Image(); p1.src = u1; radarImgCache.set(u1, p1);
+        const p2 = new Image(); p2.src = u2; radarImgCache.set(u2, p2);
 
         const pVal = Math.round(f.overall_ab_prob || 0);
         const dotCls = pVal >= 60 ? "r-dot-hi" : (pVal >= 30 ? "r-dot-mid" : (pVal >= 12 ? "r-dot-low" : "r-dot-none"));
