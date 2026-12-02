@@ -54,6 +54,17 @@ def main() -> int:
     out_manifest = out_root / "manifest.json"
     out_manifest.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Merged {len(manifest_files)} chunks -> {len(sorted_frames)} frames in {out_manifest}")
+
+    # Optional: copy parallel Turkey & 3 Seas Tepki AB Radar output into docs/radar
+    radar_manifests = sorted(chunks_root.rglob("radar_manifest.json"))
+    if radar_manifests:
+        radar_src = radar_manifests[0].parent
+        radar_dest = project_root / "docs" / "radar"
+        if radar_dest.exists():
+            shutil.rmtree(radar_dest)
+        shutil.copytree(radar_src, radar_dest)
+        print(f"Copied AB Radar output -> {radar_dest}")
+
     return 0
 
 

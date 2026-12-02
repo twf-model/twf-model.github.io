@@ -271,6 +271,147 @@
       line-height: 1.6;
     }
     .empty-msg { padding: 48px 20px; color: var(--muted); }
+
+    /* Top Mode Switcher & Tepki AB Radar Dashboard */
+    .mode-switcher {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .mode-tab {
+      flex: 1;
+      min-width: 240px;
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-size: 0.90rem;
+      font-weight: 700;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      background: linear-gradient(135deg, #0c4a6e, #0284c7);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.25);
+    }
+    .mode-tab.radar-tab.active {
+      background: linear-gradient(135deg, #7f1d1d, #dc2626);
+      border-color: #f87171;
+      color: #fff;
+      box-shadow: 0 0 18px rgba(248, 113, 113, 0.28);
+    }
+    .radar-badge {
+      font-size: 0.74rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fde047;
+    }
+    .sea-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 900px) { .sea-cards { grid-template-columns: 1fr; } }
+    .sea-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .sea-card.risk-yuksek { border-color: #ef4444; box-shadow: inset 0 0 0 1px rgba(239,68,68,0.3); }
+    .sea-card.risk-orta { border-color: #f59e0b; }
+    .sea-card.risk-dusuk { border-color: #38bdf8; }
+    .sea-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .sea-name { font-weight: 800; font-size: 0.92rem; color: #f8fafc; }
+    .risk-tag {
+      font-size: 0.70rem;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.04em;
+    }
+    .risk-tag.YÜKSEK { background: #dc2626; color: #fff; }
+    .risk-tag.ORTA { background: #d97706; color: #fff; }
+    .risk-tag.DÜŞÜK { background: #0284c7; color: #fff; }
+    .risk-tag.ZAYIF { background: #334155; color: #cbd5e1; }
+    .sea-prob-row { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 6px; }
+    .sea-prob-big { font-size: 1.75rem; font-weight: 900; color: #38bdf8; line-height: 1; }
+    .sea-card.risk-yuksek .sea-prob-big { color: #f87171; }
+    .sea-card.risk-orta .sea-prob-big { color: #fbbf24; }
+    .sea-meta { font-size: 0.77rem; color: var(--muted); line-height: 1.5; }
+    .sea-meta strong { color: var(--text); }
+    .radar-hours-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      justify-content: center;
+    }
+    .r-hr-btn {
+      padding: 5px 10px;
+      font-size: 0.80rem;
+      border-radius: 6px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .r-hr-btn.active { background: #dc2626; border-color: #f87171; color: #fff; }
+    .r-hr-btn.hot { border-color: #f59e0b; color: #fde047; }
+    .radar-chart-box, .metar-box {
+      margin-top: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+    }
+    .radar-chart-title { font-size: 0.84rem; font-weight: 800; color: var(--text); margin-bottom: 8px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+      gap: 6px;
+      align-items: end;
+      min-height: 110px;
+      padding-top: 8px;
+    }
+    .chart-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      padding: 4px 2px;
+      border-radius: 6px;
+    }
+    .chart-col:hover { background: rgba(56, 189, 248, 0.12); }
+    .chart-col.active { background: rgba(239, 68, 68, 0.18); outline: 1px solid #f87171; }
+    .bars-pair { display: flex; align-items: flex-end; gap: 3px; height: 76px; }
+    .bar-seg { width: 10px; border-radius: 3px 3px 0 0; min-height: 2px; transition: height 0.2s; }
+    .bar-ege { background: #38bdf8; }
+    .bar-akd { background: #f97316; }
+    .bar-kar { background: #a855f7; }
+    .chart-lbl { font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+    .metar-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 6px; }
+    .metar-table th, .metar-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .metar-table th { color: var(--muted); font-weight: 700; background: var(--panel-2); }
+    .sig-drop { color: #f87171; font-weight: 800; }
+    .sig-ok { color: #86efac; font-weight: 700; }
+    .sig-high { color: #93c5fd; font-weight: 700; }
   </style>
 </head>
 <body>
@@ -292,6 +433,15 @@
   </header>
 
   <main>
+    <div class="mode-switcher">
+      <button id="tabTwf" class="mode-tab active">🗺️ TWF Süper-Ensemble (0–240h)</button>
+      <button id="tabRadar" class="mode-tab radar-tab">
+        🌀 Türkiye &amp; 3 Deniz Tepki AB Radarı (0–144h)
+        <span class="radar-badge" id="radarTabBadge">Yükleniyor...</span>
+      </button>
+    </div>
+
+    <div id="twfView">
     <div class="domain-bar" id="domainBar">
       <span class="domain-label">🌍 Bölge:</span>
     </div>
@@ -349,6 +499,73 @@
         </div>
       </section>
     </div>
+    </div> <!-- /#twfView -->
+
+    <div id="radarView" style="display:none;">
+      <div class="sea-cards" id="radarSeaCards"></div>
+
+      <div class="toolbar">
+        <div class="btn-group">
+          <button id="btnRadarProb" class="active" data-rlayer="ab_prob">🎯 AB Olasılık &amp; Konum (80 Senaryo + ICON-EU)</button>
+          <button id="btnRadarFuel" data-rlayer="sea_fuel">🔥 Deniz Yakıtı (Uydu SST) &amp; 300 hPa Jet</button>
+        </div>
+        <div class="btn-group">
+          <button id="btnRPrev">◀ -12h</button>
+          <button id="btnRPlay">▶ Oynat</button>
+          <button id="btnRNext">+12h ▶</button>
+          <a id="btnRDownload" class="dl-link" href="#" download>💾 PNG İndir</a>
+        </div>
+      </div>
+
+      <div class="radar-hours-bar" id="radarHoursBar"></div>
+
+      <div class="map-card">
+        <img id="radarMapImg" alt="TWF Türkiye & 3 Deniz Tepki AB Radarı" />
+        <div id="radarEmpty" class="empty-msg" style="display:none;">
+          Tepki AB Radarı verisi henüz üretilmedi. Bir sonraki 11:15 / 23:15 TSİ güncellemesinde otomatik yüklenecektir.
+        </div>
+        <div class="status-bar">
+          <div id="radarStatusLeft">Kaynaklar: 50 ECMWF ENS + 30 GEFS + ICON-EU 6.5km + NOAA OISST + GFS Jet/Vort + Canlı METAR</div>
+          <div id="radarStatusRight" style="color:var(--accent); font-weight:700;">--</div>
+        </div>
+      </div>
+
+      <div class="radar-chart-box">
+        <div class="radar-chart-title">
+          <span>📊 0–144h Deniz Bazlı Tepki AB Oluşma İhtimali (%) — Vade Seçmek İçin Tıkla</span>
+          <span style="font-size:0.75rem; color:var(--muted);">
+            <span style="color:#38bdf8;">■ Ege</span> &nbsp;
+            <span style="color:#f97316;">■ Doğu Akdeniz</span> &nbsp;
+            <span style="color:#a855f7;">■ Karadeniz</span>
+          </span>
+        </div>
+        <div class="chart-grid" id="radarChartGrid"></div>
+      </div>
+
+      <div class="metar-box">
+        <div class="radar-chart-title">
+          <span>📡 Canlı Kıyı &amp; Ada Basınç Gözlemleri (METAR vs 0h Model — Erken Derinleşme Kontrolü)</span>
+          <span id="radarSstInfo" style="font-size:0.75rem; color:var(--accent);">--</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="metar-table">
+            <thead>
+              <tr>
+                <th>İstasyon</th>
+                <th>Bölge / Deniz</th>
+                <th>Gözlenen Basınç</th>
+                <th>Model (0h)</th>
+                <th>Fark (ΔP)</th>
+                <th>Sıcaklık</th>
+                <th>Rüzgâr</th>
+                <th>Durum</th>
+              </tr>
+            </thead>
+            <tbody id="metarTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div> <!-- /#radarView -->
 
     <footer>
       <div>TWF Super-Ensemble • Günde 2 kez (11:15 &amp; 23:15 TSİ) otomatik güncellenir.</div>
@@ -497,10 +714,201 @@
     hourSlider.addEventListener("input", (e) => renderFrame(parseInt(e.target.value, 10)));
 
     document.addEventListener("keydown", (e) => {
+      if (activeMode === "radar") {
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); renderRadarFrame(radarIdx + 1); }
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); renderRadarFrame(radarIdx - 1); }
+        else if (e.key === " ") { e.preventDefault(); toggleRadarPlay(); }
+        return;
+      }
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); renderFrame(currentIdx + 1); }
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); renderFrame(currentIdx - 1); }
       else if (e.key === " ") { e.preventDefault(); togglePlay(); }
     });
+
+    /* ======================== TEPKI AB RADARI LOGIC ======================== */
+    let activeMode = "twf";
+    let radarManifest = null;
+    let radarIdx = 0;
+    let radarLayer = "ab_prob";
+    let radarPlayTimer = null;
+    let lastRadarGen = "";
+
+    const tabTwf = document.getElementById("tabTwf");
+    const tabRadar = document.getElementById("tabRadar");
+    const twfView = document.getElementById("twfView");
+    const radarView = document.getElementById("radarView");
+    const radarTabBadge = document.getElementById("radarTabBadge");
+    const radarSeaCards = document.getElementById("radarSeaCards");
+    const radarHoursBar = document.getElementById("radarHoursBar");
+    const radarMapImg = document.getElementById("radarMapImg");
+    const radarEmpty = document.getElementById("radarEmpty");
+    const radarStatusLeft = document.getElementById("radarStatusLeft");
+    const radarStatusRight = document.getElementById("radarStatusRight");
+    const radarChartGrid = document.getElementById("radarChartGrid");
+    const radarSstInfo = document.getElementById("radarSstInfo");
+    const metarTableBody = document.getElementById("metarTableBody");
+    const btnRDownload = document.getElementById("btnRDownload");
+    const btnRPlay = document.getElementById("btnRPlay");
+    const rLayerBtns = document.querySelectorAll("button[data-rlayer]");
+
+    function switchMode(mode) {
+      activeMode = mode;
+      tabTwf.classList.toggle("active", mode === "twf");
+      tabRadar.classList.toggle("active", mode === "radar");
+      twfView.style.display = mode === "twf" ? "block" : "none";
+      radarView.style.display = mode === "radar" ? "block" : "none";
+    }
+    tabTwf.addEventListener("click", () => switchMode("twf"));
+    tabRadar.addEventListener("click", () => switchMode("radar"));
+
+    function renderRadarFrame(idx) {
+      if (!radarManifest || !radarManifest.frames || !radarManifest.frames.length) return;
+      radarIdx = Math.max(0, Math.min(idx, radarManifest.frames.length - 1));
+      const f = radarManifest.frames[radarIdx];
+      const rel = radarLayer === "sea_fuel" ? f.sea_fuel_img : f.ab_prob_img;
+      const url = rel + "?v=" + encodeURIComponent(radarManifest.generated_at_utc);
+      radarMapImg.src = url;
+      btnRDownload.href = url;
+      btnRDownload.download = `TWF_AB_RADAR_${radarLayer}_f${String(f.hour).padStart(3, "0")}.png`;
+
+      radarStatusLeft.textContent = `Aktif: ${f.total_members} Senaryo (${f.ens_count} ECMWF ENS + ${f.gefs_count} GEFS) • ICON-EU 6.5km: ${f.icon_eu_available ? "AKTİF" : "120h+"} • Uydu SST`;
+      radarStatusRight.textContent = `+${f.hour}h • ${f.valid_tr_date} ${f.valid_tr_time}`;
+
+      // Update 3 Sea Cards for the currently selected lead hour
+      const order = ["ege", "akdeniz", "karadeniz"];
+      radarSeaCards.innerHTML = "";
+      order.forEach((skey) => {
+        const st = f.seas[skey];
+        const pk = radarManifest.peak_summary ? radarManifest.peak_summary[skey] : null;
+        if (!st) return;
+        const rCls = st.risk_level === "YÜKSEK" ? "risk-yuksek" : (st.risk_level === "ORTA" ? "risk-orta" : (st.risk_level === "DÜŞÜK" ? "risk-dusuk" : ""));
+        const iconTxt = st.icon_eu_confirmed ? `Evet (${st.icon_eu_min_p_hpa} hPa)` : (f.icon_eu_available ? "Kapalı AB yok" : "120h sonrası");
+        const dpTxt = st.dp_24h_hpa !== null && st.dp_24h_hpa !== undefined ? `${st.dp_24h_hpa > 0 ? "+" : ""}${st.dp_24h_hpa} hPa` : "—";
+        const card = document.createElement("div");
+        card.className = `sea-card ${rCls}`;
+        card.innerHTML = `
+          <div class="sea-card-head">
+            <span class="sea-name">🌊 ${st.name_tr}</span>
+            <span class="risk-tag ${st.risk_level}">${st.risk_level}</span>
+          </div>
+          <div class="sea-prob-row">
+            <span class="sea-prob-big">%${Math.round(st.ab_prob_pct)}</span>
+            <span style="font-size:0.78rem; color:var(--muted);">
+              <strong>${st.member_hits}/${st.total_members}</strong> senaryo • Derin AB: <strong>%${Math.round(st.deep_ab_prob_pct)}</strong>
+            </span>
+          </div>
+          <div class="sea-meta">
+            <div>📍 Konum: <strong>${st.location_tr}</strong></div>
+            <div>📉 Basınç: <strong>${st.mean_min_p_hpa} hPa</strong> (En derin: ${st.deepest_p_hpa} | 24s ΔP: ${dpTxt})</div>
+            <div>🛰️ ICON-EU 6.5km: <strong>${iconTxt}</strong></div>
+            <div>🔥 Deniz Yakıtı: <strong>${st.fuel_score}/100</strong> • SST: <strong>${st.sst_mean_c ?? "--"}°C</strong> • Δ500: <strong>${st.sst_minus_t500_c ?? "--"}°C</strong> • Jet: <strong>${st.jet300_max_kt ?? "--"} kt</strong></div>
+            ${pk ? `<div style="margin-top:3px; color:#fde047;">⏱️ 0–144h Pik: <strong>%${Math.round(pk.peak_prob_pct)}</strong> (+${pk.peak_hour}h)</div>` : ""}
+          </div>
+        `;
+        radarSeaCards.appendChild(card);
+      });
+
+      document.querySelectorAll(".r-hr-btn").forEach((b, i) => b.classList.toggle("active", i === radarIdx));
+      document.querySelectorAll(".chart-col").forEach((c, i) => c.classList.toggle("active", i === radarIdx));
+      rLayerBtns.forEach((b) => b.classList.toggle("active", b.dataset.rlayer === radarLayer));
+    }
+
+    function toggleRadarPlay() {
+      if (radarPlayTimer) {
+        clearInterval(radarPlayTimer);
+        radarPlayTimer = null;
+        btnRPlay.textContent = "▶ Oynat";
+        btnRPlay.classList.remove("active");
+      } else if (radarManifest && radarManifest.frames.length) {
+        btnRPlay.textContent = "⏸ Durdur";
+        btnRPlay.classList.add("active");
+        radarPlayTimer = setInterval(() => renderRadarFrame((radarIdx + 1) % radarManifest.frames.length), 750);
+      }
+    }
+
+    rLayerBtns.forEach((b) => b.addEventListener("click", () => { radarLayer = b.dataset.rlayer; renderRadarFrame(radarIdx); }));
+    document.getElementById("btnRPrev").addEventListener("click", () => renderRadarFrame(radarIdx - 1));
+    document.getElementById("btnRNext").addEventListener("click", () => renderRadarFrame(radarIdx + 1));
+    btnRPlay.addEventListener("click", toggleRadarPlay);
+
+    function buildRadarUI(rm) {
+      radarManifest = rm;
+      const peaks = Object.values(rm.peak_summary || {}).map((x) => x.peak_prob_pct || 0);
+      const maxPeak = peaks.length ? Math.round(Math.max(...peaks)) : 0;
+      radarTabBadge.textContent = `0–${rm.max_hour}h Pik: %${maxPeak}`;
+      radarSstInfo.textContent = `Uydu SST: ${rm.sst_source || "--"}`;
+
+      radarHoursBar.innerHTML = "";
+      radarChartGrid.innerHTML = "";
+      rm.frames.forEach((f, i) => {
+        const b = document.createElement("button");
+        b.className = "r-hr-btn" + (f.overall_ab_prob >= 35 ? " hot" : "");
+        b.textContent = `+${f.hour}h (%${Math.round(f.overall_ab_prob)})`;
+        b.addEventListener("click", () => renderRadarFrame(i));
+        radarHoursBar.appendChild(b);
+
+        const col = document.createElement("div");
+        col.className = "chart-col";
+        const hEge = Math.max(2, Math.round((f.seas.ege?.ab_prob_pct || 0) * 0.72));
+        const hAkd = Math.max(2, Math.round((f.seas.akdeniz?.ab_prob_pct || 0) * 0.72));
+        const hKar = Math.max(2, Math.round((f.seas.karadeniz?.ab_prob_pct || 0) * 0.72));
+        col.innerHTML = `
+          <div class="bars-pair" title="+${f.hour}h | Ege:%${Math.round(f.seas.ege?.ab_prob_pct||0)} Akd:%${Math.round(f.seas.akdeniz?.ab_prob_pct||0)} Kar:%${Math.round(f.seas.karadeniz?.ab_prob_pct||0)}">
+            <div class="bar-seg bar-ege" style="height:${hEge}px"></div>
+            <div class="bar-seg bar-akd" style="height:${hAkd}px"></div>
+            <div class="bar-seg bar-kar" style="height:${hKar}px"></div>
+          </div>
+          <div class="chart-lbl">+${f.hour}h</div>
+        `;
+        col.addEventListener("click", () => renderRadarFrame(i));
+        radarChartGrid.appendChild(col);
+      });
+
+      metarTableBody.innerHTML = "";
+      (rm.metar_live || []).forEach((st) => {
+        const tr = document.createElement("tr");
+        const sCls = st.diff_hpa <= -2.0 ? "sig-drop" : (st.diff_hpa >= 2.0 ? "sig-high" : "sig-ok");
+        const sign = st.diff_hpa > 0 ? "+" : "";
+        tr.innerHTML = `
+          <td><strong>${st.name}</strong> <span style="color:var(--muted);">(${st.icao})</span></td>
+          <td>${st.region}</td>
+          <td><strong>${st.obs_mslp} hPa</strong></td>
+          <td>${st.model_mslp} hPa</td>
+          <td class="${sCls}">${sign}${st.diff_hpa} hPa</td>
+          <td>${st.temp_c !== null ? st.temp_c + "°C" : "—"}</td>
+          <td>${st.wspd_kt !== null ? st.wspd_kt + " kt" : "—"}</td>
+          <td class="${sCls}">${st.signal}</td>
+        `;
+        metarTableBody.appendChild(tr);
+      });
+
+      // Default to the peak AB hour across 0-144h if >0%, else 0h
+      let bestIdx = 0;
+      let bestP = -1;
+      rm.frames.forEach((f, i) => {
+        if (f.overall_ab_prob > bestP) { bestP = f.overall_ab_prob; bestIdx = i; }
+      });
+      renderRadarFrame(bestIdx);
+    }
+
+    async function loadRadarManifest(isPoll = false) {
+      try {
+        const resp = await fetch("radar/radar_manifest.json?ts=" + Date.now());
+        if (!resp.ok) throw new Error("Radar manifest yok");
+        const rm = await resp.json();
+        if (isPoll && rm.generated_at_utc === lastRadarGen) return;
+        lastRadarGen = rm.generated_at_utc;
+        radarMapImg.style.display = "block";
+        radarEmpty.style.display = "none";
+        buildRadarUI(rm);
+      } catch (err) {
+        if (!isPoll) {
+          radarMapImg.style.display = "none";
+          radarEmpty.style.display = "block";
+          radarTabBadge.textContent = "Hazırlanıyor";
+        }
+      }
+    }
 
     function buildUI(m) {
       manifest = m;
@@ -566,7 +974,8 @@
     }
 
     loadManifest(false);
-    setInterval(() => loadManifest(true), 30000);
+    loadRadarManifest(false);
+    setInterval(() => { loadManifest(true); loadRadarManifest(true); }, 30000);
   </script>
 </body>
 </html>
