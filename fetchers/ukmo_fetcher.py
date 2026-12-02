@@ -9,7 +9,7 @@ import numpy as np
 import requests
 import xarray as xr
 
-from .base_fetcher import BaseFetcher, ECCODES_LOCK, ModelFieldData
+from .base_fetcher import BaseFetcher, ECCODES_LOCK, ModelFieldData, download_file_with_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -78,15 +78,14 @@ class UKMOGlobalFetcher(BaseFetcher):
     def _download_nc(self, session: requests.Session, url: str, target: Path) -> Path:
         if target.exists() and target.stat().st_size > 100_000:
             return target
-        resp = session.get(url, timeout=self.timeout, stream=True)
-        resp.raise_for_status()
-        tmp = target.with_suffix(".nc.part")
-        with open(tmp, "wb") as f:
-            for chunk in resp.iter_content(chunk_size=1024 * 256):
-                if chunk:
-                    f.write(chunk)
-        tmp.replace(target)
-        return target
+        return download_file_with_deadline(
+            session,
+            url,
+            target,
+            max_seconds=min(float(self.timeout), 30.0),
+            connect_timeout=8.0,
+            read_timeout=15.0,
+        )
 
     def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
         cache_dir = self.run_cache_dir(run_time)

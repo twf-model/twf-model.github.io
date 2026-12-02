@@ -3,6 +3,7 @@ from __future__ import annotations
 import bz2
 import logging
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Tuple
@@ -12,12 +13,19 @@ import numpy as np
 import requests
 from scipy.spatial import cKDTree
 
-from .base_fetcher import BaseFetcher, ECCODES_LOCK, ModelFieldData
+from .base_fetcher import (
+    BaseFetcher,
+    ECCODES_LOCK,
+    ModelFieldData,
+    download_bytes_with_deadline,
+)
 
 logger = logging.getLogger(__name__)
 
 DWD_ICON_BASE = "https://opendata.dwd.de/weather/nwp/icon/grib"
 G_ACCEL = 9.80665
+# Class-level flag: if DWD throttles a burst, back off optional T500/TOT_PREC so core ICON stays fast.
+_DWD_THROTTLED_UNTIL: float = 0.0
 
 
 def _read_eccodes_1d_values(grib_path: Path) -> np.ndarray:
@@ -40,12 +48,34 @@ class ICONGlobalFetcher(BaseFetcher):
     model_id = "icon_global"
     label = "ICON"
 
-    def _download_and_decompress(self, session: requests.Session, url: str, target_grib: Path) -> Path:
+    def _download_and_decompress(
+        self,
+        session: requests.Session,
+        url: str,
+        target_grib: Path,
+        max_seconds: float = 16.0,
+    ) -> Path:
+        global _DWD_THROTTLED_UNTIL
         if target_grib.exists() and target_grib.stat().st_size > 100_000:
             return target_grib
-        resp = session.get(url, timeout=self.timeout)
-        resp.raise_for_status()
-        raw_grib = bz2.decompress(resp.content)
+        t0 = time.monotonic()
+        try:
+            raw_bz2 = download_bytes_with_deadline(
+                session,
+                url,
+                max_seconds=min(float(self.timeout), max_seconds),
+                connect_timeout=6.0,
+                read_timeout=10.0,
+                headers={"Connection": "close"},
+            )
+        except Exception:
+            _DWD_THROTTLED_UNTIL = time.monotonic() + 180.0
+            raise
+        elapsed = time.monotonic() - t0
+        if elapsed > 7.5:
+            # DWD rate-limiter is actively throttling this IP; back off optional files
+            _DWD_THROTTLED_UNTIL = time.monotonic() + 180.0
+        raw_grib = bz2.decompress(raw_bz2)
         tmp = target_grib.with_suffix(".grib2.part")
         tmp.write_bytes(raw_grib)
         tmp.replace(target_grib)
@@ -57,7 +87,7 @@ class ICONGlobalFetcher(BaseFetcher):
         for h_try in [hh, "00", "12", "06", "18"]:
             dir_url = f"{DWD_ICON_BASE}/{h_try}/{var_lower}/"
             try:
-                r = session.get(dir_url, timeout=self.timeout)
+                r = session.get(dir_url, timeout=(6, 10), headers={"Connection": "close"})
                 r.raise_for_status()
                 matches = re.findall(
                     rf'href="(icon_global_icosahedral_time-invariant_\d+_{var_lower.upper()}\.grib2\.bz2)"',
@@ -175,24 +205,25 @@ class ICONGlobalFetcher(BaseFetcher):
         fi_raw = _interp(_read_eccodes_1d_values(fi500_file))
         t_raw = _interp(_read_eccodes_1d_values(t850_file))
 
-        # Optional T500
+        # Optional T500 (skip automatically if DWD is currently throttling this IP)
         t500 = None
-        try:
-            self._download_and_decompress(session, t500_url, t500_file)
-            t5_raw = _interp(_read_eccodes_1d_values(t500_file))
-            t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
-        except Exception as exc:
-            logger.debug("[ICON] T500 optional fetch skipped: %s", exc)
+        if time.monotonic() >= _DWD_THROTTLED_UNTIL:
+            try:
+                self._download_and_decompress(session, t500_url, t500_file, max_seconds=9.0)
+                t5_raw = _interp(_read_eccodes_1d_values(t500_file))
+                t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+            except Exception as exc:
+                logger.debug("[ICON] T500 optional fetch skipped: %s", exc)
 
         # Optional 6h accumulated precip (TOT_PREC(h) - TOT_PREC(h-6))
         precip6h = None
         if lead_hour == 0:
             precip6h = np.zeros(shape, dtype=np.float32)
-        elif lead_hour >= 6:
+        elif lead_hour >= 6 and time.monotonic() >= _DWD_THROTTLED_UNTIL:
             try:
                 tp_cur_file = cache_dir / f"icon_tp_f{fff}.grib2"
                 tp_cur_url = f"{DWD_ICON_BASE}/{hh}/tot_prec/icon_global_icosahedral_single-level_{run_str}_{fff}_TOT_PREC.grib2.bz2"
-                self._download_and_decompress(session, tp_cur_url, tp_cur_file)
+                self._download_and_decompress(session, tp_cur_url, tp_cur_file, max_seconds=9.0)
                 tp_cur = _interp(_read_eccodes_1d_values(tp_cur_file))
 
                 prev_h = lead_hour - 6
@@ -202,7 +233,7 @@ class ICONGlobalFetcher(BaseFetcher):
                     pfff = f"{prev_h:03d}"
                     tp_prev_file = cache_dir / f"icon_tp_f{pfff}.grib2"
                     tp_prev_url = f"{DWD_ICON_BASE}/{hh}/tot_prec/icon_global_icosahedral_single-level_{run_str}_{pfff}_TOT_PREC.grib2.bz2"
-                    self._download_and_decompress(session, tp_prev_url, tp_prev_file)
+                    self._download_and_decompress(session, tp_prev_url, tp_prev_file, max_seconds=9.0)
                     tp_prev = _interp(_read_eccodes_1d_values(tp_prev_file))
                     precip6h = np.maximum(tp_cur - tp_prev, 0.0).astype(np.float32)
             except Exception as exc:

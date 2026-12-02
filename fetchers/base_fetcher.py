@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,11 +10,75 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import numpy as np
+import requests
 
 logger = logging.getLogger(__name__)
 
 # eccodes / netCDF4 C libraries are not thread-safe on Windows; serialize all file reads.
 ECCODES_LOCK = threading.Lock()
+
+
+def download_bytes_with_deadline(
+    session: requests.Session,
+    url: str,
+    max_seconds: float = 25.0,
+    connect_timeout: float = 8.0,
+    read_timeout: float = 12.0,
+    headers: Optional[Dict[str, str]] = None,
+) -> bytes:
+    """Download URL into memory enforcing a hard total wall-clock deadline (beats slow-drip tarpits)."""
+    deadline = time.monotonic() + max_seconds
+    with session.get(
+        url,
+        headers=headers,
+        timeout=(connect_timeout, read_timeout),
+        stream=True,
+    ) as resp:
+        resp.raise_for_status()
+        chunks = []
+        for chunk in resp.iter_content(chunk_size=131072):
+            if chunk:
+                chunks.append(chunk)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"Wall-clock deadline ({max_seconds:.0f}s) exceeded for {url}")
+        return b"".join(chunks)
+
+
+def download_file_with_deadline(
+    session: requests.Session,
+    url: str,
+    target: Path,
+    max_seconds: float = 40.0,
+    connect_timeout: float = 8.0,
+    read_timeout: float = 15.0,
+    headers: Optional[Dict[str, str]] = None,
+) -> Path:
+    """Stream URL directly to disk atomically with a hard total wall-clock deadline."""
+    deadline = time.monotonic() + max_seconds
+    tmp = target.with_suffix(target.suffix + ".part")
+    try:
+        with session.get(
+            url,
+            headers=headers,
+            timeout=(connect_timeout, read_timeout),
+            stream=True,
+        ) as resp:
+            resp.raise_for_status()
+            with open(tmp, "wb") as f:
+                for chunk in resp.iter_content(chunk_size=262144):
+                    if chunk:
+                        f.write(chunk)
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"Wall-clock deadline ({max_seconds:.0f}s) exceeded for {url}")
+        tmp.replace(target)
+        return target
+    except Exception:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
 
 
 @dataclass

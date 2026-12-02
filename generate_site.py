@@ -5,6 +5,7 @@ import json
 import logging
 import shutil
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -112,13 +113,16 @@ def main() -> int:
 
     frames_meta: List[Dict[str, Any]] = []
     for h in hours:
+        t_step = time.monotonic()
         try:
             blended, _ = pipeline.fetch_and_blend(
                 run_time=run_time,
                 lead_hour=h,
                 record_for_verification=False,
                 parallel=True,
+                step_fetch_timeout=65.0,
             )
+            t_plot = time.monotonic()
 
             domain_imgs: Dict[str, Dict[str, str]] = {}
             for dkey in domain_keys:
@@ -178,9 +182,13 @@ def main() -> int:
                     },
                 }
             )
+            t_done = time.monotonic()
             logger.info(
-                "[+%03dh] OK | Models(%d): %s | Precip(%d) | Consensus EU=%.1f%% TR=%.1f%%",
+                "[+%03dh] OK (%.1fs: fetch=%.1fs plot=%.1fs) | Models(%d): %s | Precip(%d) | Consensus EU=%.1f%% TR=%.1f%%",
                 h,
+                t_done - t_step,
+                t_plot - t_step,
+                t_done - t_plot,
                 len(blended.active_models),
                 "+".join(blended.active_models),
                 len(blended.precip_models),

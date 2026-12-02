@@ -23,7 +23,7 @@ models:
     short_runs:
       6: 144
       18: 144
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   ecmwf_aifs:
     enabled: true
@@ -33,7 +33,7 @@ models:
     max_lead_hours: 360
     runs: [0, 6, 12, 18]
     step_hours: 6
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   ecmwf_ens:
     enabled: true
@@ -46,7 +46,7 @@ models:
       6: 144
       18: 144
     step_hours: 6
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   ukmo_global:
     enabled: true
@@ -58,7 +58,7 @@ models:
     short_runs:
       6: 66
       18: 66
-    timeout_seconds: 90
+    timeout_seconds: 40
 
   gefs_mean:
     enabled: true
@@ -67,7 +67,7 @@ models:
     type: "ensemble_mean"
     max_lead_hours: 384
     runs: [0, 6, 12, 18]
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   gem_gdps:
     enabled: true
@@ -76,7 +76,7 @@ models:
     type: "nwp"
     max_lead_hours: 240
     runs: [0, 12]
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   icon_global:
     enabled: true
@@ -88,7 +88,7 @@ models:
     short_runs:
       6: 120
       18: 120
-    timeout_seconds: 90
+    timeout_seconds: 20
 
   gfs:
     enabled: true
@@ -97,7 +97,7 @@ models:
     type: "nwp"
     max_lead_hours: 384
     runs: [0, 6, 12, 18]
-    timeout_seconds: 90
+    timeout_seconds: 25
 
   globo:
     enabled: false

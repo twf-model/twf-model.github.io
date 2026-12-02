@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,23 +50,26 @@ class TWFEnsemblePipeline:
         self.blender = RegionalSuperBlender(self.models_config)
         self.verifier = TWFVerifier(self.project_root, self.models_config)
 
-    def _fetch_one(self, fetcher, run_time: datetime, lead_hour: int) -> Tuple[Optional[ModelFieldData], str]:
+    def _fetch_one(self, fetcher, run_time: datetime, lead_hour: int) -> Tuple[Optional[ModelFieldData], str, float]:
         if not fetcher.is_available_for(run_time, lead_hour):
             max_h = fetcher.max_lead_for_run(run_time.hour)
-            return None, f"Atlandı (vade/run dışı, max={max_h}h)"
+            return None, f"Atlandı (vade/run dışı, max={max_h}h)", 0.0
+        t0 = time.monotonic()
         try:
             data = fetcher.fetch(run_time, lead_hour)
             fetcher._validate_units(data)
-            return data, f"OK ({data.source_info})"
+            return data, f"OK ({data.source_info})", time.monotonic() - t0
         except Exception as exc:
+            elapsed = time.monotonic() - t0
             logger.warning(
-                "[%s] Failed for %sZ +%dh: %s",
+                "[%s] Failed for %sZ +%dh (%.1fs): %s",
                 fetcher.label,
                 run_time.strftime("%Y-%m-%d %H"),
                 lead_hour,
+                elapsed,
                 exc,
             )
-            return None, f"Hata/Atlandı: {exc}"
+            return None, f"Hata/Atlandı: {exc}", elapsed
 
     def fetch_and_blend(
         self,
@@ -76,6 +80,7 @@ class TWFEnsemblePipeline:
         dynamic_weight_mode: bool = False,
         record_for_verification: bool = True,
         parallel: bool = True,
+        step_fetch_timeout: float = 65.0,
     ) -> Tuple[BlendedEnsembleResult, Dict[str, ModelFieldData]]:
         """
         Fetch all selected models in parallel (fault-tolerant), regrid to 0.25 deg,
@@ -100,25 +105,48 @@ class TWFEnsemblePipeline:
 
         raw_results: Dict[str, ModelFieldData] = {}
         model_status: Dict[str, str] = {}
+        timings: List[str] = []
 
         if parallel and len(fetchers) > 1:
-            with ThreadPoolExecutor(max_workers=len(fetchers)) as pool:
-                fut_map = {
-                    pool.submit(self._fetch_one, f, run_time, lead_hour): mid
-                    for mid, f in fetchers.items()
-                }
-                for fut in as_completed(fut_map):
-                    mid = fut_map[fut]
-                    res, status_msg = fut.result()
-                    model_status[mid] = status_msg
-                    if res is not None:
-                        raw_results[mid] = res
-        else:
-            for mid, f in fetchers.items():
-                res, status_msg = self._fetch_one(f, run_time, lead_hour)
+            pool = ThreadPoolExecutor(max_workers=len(fetchers))
+            fut_map = {
+                pool.submit(self._fetch_one, f, run_time, lead_hour): mid
+                for mid, f in fetchers.items()
+            }
+            done, not_done = wait(fut_map.keys(), timeout=step_fetch_timeout)
+            for fut in done:
+                mid = fut_map[fut]
+                res, status_msg, dt_s = fut.result()
                 model_status[mid] = status_msg
                 if res is not None:
                     raw_results[mid] = res
+                    timings.append(f"{fetchers[mid].label}:{dt_s:.1f}s")
+            if not_done:
+                hung_labels = []
+                for fut in not_done:
+                    mid = fut_map[fut]
+                    hung_labels.append(fetchers[mid].label)
+                    model_status[mid] = f"Zaman aşımı (>{step_fetch_timeout:.0f}s)"
+                    fut.cancel()
+                logger.warning(
+                    "[+%03dh] Step fetch timeout (>%.0fs); skipped hung models: %s",
+                    lead_hour,
+                    step_fetch_timeout,
+                    ", ".join(hung_labels),
+                )
+                pool.shutdown(wait=False, cancel_futures=True)
+            else:
+                pool.shutdown(wait=True)
+        else:
+            for mid, f in fetchers.items():
+                res, status_msg, dt_s = self._fetch_one(f, run_time, lead_hour)
+                model_status[mid] = status_msg
+                if res is not None:
+                    raw_results[mid] = res
+                    timings.append(f"{f.label}:{dt_s:.1f}s")
+
+        if timings:
+            logger.info("[+%03dh] Fetch timings: %s", lead_hour, " ".join(timings))
 
         regridded: Dict[str, ModelFieldData] = {}
         ordered_fields: List[ModelFieldData] = []

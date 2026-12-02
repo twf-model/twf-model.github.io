@@ -8,7 +8,7 @@ from typing import Optional
 import numpy as np
 import requests
 
-from .base_fetcher import BaseFetcher, ModelFieldData
+from .base_fetcher import BaseFetcher, ModelFieldData, download_file_with_deadline
 from .gfs_fetcher import _read_gfs_single_grib
 
 logger = logging.getLogger(__name__)
@@ -25,15 +25,19 @@ class GEMGDPSFetcher(BaseFetcher):
     model_id = "gem_gdps"
     label = "GEM"
 
-    def _download_file(self, session: requests.Session, url: str, target: Path) -> Path:
+    def _download_file(
+        self, session: requests.Session, url: str, target: Path, max_seconds: float = 15.0
+    ) -> Path:
         if target.exists() and target.stat().st_size > 10_000:
             return target
-        resp = session.get(url, timeout=self.timeout)
-        resp.raise_for_status()
-        tmp = target.with_suffix(".grib2.part")
-        tmp.write_bytes(resp.content)
-        tmp.replace(target)
-        return target
+        return download_file_with_deadline(
+            session,
+            url,
+            target,
+            max_seconds=min(float(self.timeout), max_seconds),
+            connect_timeout=7.0,
+            read_timeout=10.0,
+        )
 
     def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
         cache_dir = self.run_cache_dir(run_time)
