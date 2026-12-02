@@ -1,0 +1,538 @@
+{
+  "run_label_tr": "Run TWF 12Z - 2 Aralık 2026",
+  "generated_at_utc": "2026-12-02 20:30 UTC",
+  "step_hours": 12,
+  "max_hour": 144,
+  "domains": [
+    {
+      "key": "europe",
+      "label": "Avrupa"
+    },
+    {
+      "key": "turkey",
+      "label": "Türkiye / D. Akdeniz"
+    }
+  ],
+  "frames": [
+    {
+      "hour": 0,
+      "run_hour": 12,
+      "valid_tr_date": "Çarşamba 2 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f000.png",
+          "t850": "gercek/europe/t850/f000.png",
+          "precip6h": "gercek/europe/precip6h/f000.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f000.png",
+          "t850": "gercek/turkey/t850/f000.png",
+          "precip6h": "gercek/turkey/precip6h/f000.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 97.0,
+        "turkey": 98.0
+      }
+    },
+    {
+      "hour": 12,
+      "run_hour": 12,
+      "valid_tr_date": "Perşembe 3 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f012.png",
+          "t850": "gercek/europe/t850/f012.png",
+          "precip6h": "gercek/europe/precip6h/f012.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f012.png",
+          "t850": "gercek/turkey/t850/f012.png",
+          "precip6h": "gercek/turkey/precip6h/f012.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 96.5,
+        "turkey": 97.6
+      }
+    },
+    {
+      "hour": 24,
+      "run_hour": 12,
+      "valid_tr_date": "Perşembe 3 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f024.png",
+          "t850": "gercek/europe/t850/f024.png",
+          "precip6h": "gercek/europe/precip6h/f024.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f024.png",
+          "t850": "gercek/turkey/t850/f024.png",
+          "precip6h": "gercek/turkey/precip6h/f024.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 96.0,
+        "turkey": 97.3
+      }
+    },
+    {
+      "hour": 36,
+      "run_hour": 12,
+      "valid_tr_date": "Cuma 4 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f036.png",
+          "t850": "gercek/europe/t850/f036.png",
+          "precip6h": "gercek/europe/precip6h/f036.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f036.png",
+          "t850": "gercek/turkey/t850/f036.png",
+          "precip6h": "gercek/turkey/precip6h/f036.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 95.6,
+        "turkey": 96.9
+      }
+    },
+    {
+      "hour": 48,
+      "run_hour": 12,
+      "valid_tr_date": "Cuma 4 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f048.png",
+          "t850": "gercek/europe/t850/f048.png",
+          "precip6h": "gercek/europe/precip6h/f048.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f048.png",
+          "t850": "gercek/turkey/t850/f048.png",
+          "precip6h": "gercek/turkey/precip6h/f048.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 95.1,
+        "turkey": 96.6
+      }
+    },
+    {
+      "hour": 60,
+      "run_hour": 12,
+      "valid_tr_date": "Cumartesi 5 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f060.png",
+          "t850": "gercek/europe/t850/f060.png",
+          "precip6h": "gercek/europe/precip6h/f060.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f060.png",
+          "t850": "gercek/turkey/t850/f060.png",
+          "precip6h": "gercek/turkey/precip6h/f060.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 94.6,
+        "turkey": 96.2
+      }
+    },
+    {
+      "hour": 72,
+      "run_hour": 12,
+      "valid_tr_date": "Cumartesi 5 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f072.png",
+          "t850": "gercek/europe/t850/f072.png",
+          "precip6h": "gercek/europe/precip6h/f072.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f072.png",
+          "t850": "gercek/turkey/t850/f072.png",
+          "precip6h": "gercek/turkey/precip6h/f072.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 94.1,
+        "turkey": 95.8
+      }
+    },
+    {
+      "hour": 84,
+      "run_hour": 12,
+      "valid_tr_date": "Pazar 6 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f084.png",
+          "t850": "gercek/europe/t850/f084.png",
+          "precip6h": "gercek/europe/precip6h/f084.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f084.png",
+          "t850": "gercek/turkey/t850/f084.png",
+          "precip6h": "gercek/turkey/precip6h/f084.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 93.6,
+        "turkey": 95.5
+      }
+    },
+    {
+      "hour": 96,
+      "run_hour": 12,
+      "valid_tr_date": "Pazar 6 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f096.png",
+          "t850": "gercek/europe/t850/f096.png",
+          "precip6h": "gercek/europe/precip6h/f096.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f096.png",
+          "t850": "gercek/turkey/t850/f096.png",
+          "precip6h": "gercek/turkey/precip6h/f096.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 93.2,
+        "turkey": 95.1
+      }
+    },
+    {
+      "hour": 108,
+      "run_hour": 12,
+      "valid_tr_date": "Pazartesi 7 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f108.png",
+          "t850": "gercek/europe/t850/f108.png",
+          "precip6h": "gercek/europe/precip6h/f108.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f108.png",
+          "t850": "gercek/turkey/t850/f108.png",
+          "precip6h": "gercek/turkey/precip6h/f108.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 92.7,
+        "turkey": 94.8
+      }
+    },
+    {
+      "hour": 120,
+      "run_hour": 12,
+      "valid_tr_date": "Pazartesi 7 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f120.png",
+          "t850": "gercek/europe/t850/f120.png",
+          "precip6h": "gercek/europe/precip6h/f120.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f120.png",
+          "t850": "gercek/turkey/t850/f120.png",
+          "precip6h": "gercek/turkey/precip6h/f120.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 92.2,
+        "turkey": 94.4
+      }
+    },
+    {
+      "hour": 132,
+      "run_hour": 12,
+      "valid_tr_date": "Salı 8 Aralık 2026",
+      "valid_tr_time": "03:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f132.png",
+          "t850": "gercek/europe/t850/f132.png",
+          "precip6h": "gercek/europe/precip6h/f132.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f132.png",
+          "t850": "gercek/turkey/t850/f132.png",
+          "precip6h": "gercek/turkey/precip6h/f132.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 91.7,
+        "turkey": 94.0
+      }
+    },
+    {
+      "hour": 144,
+      "run_hour": 12,
+      "valid_tr_date": "Salı 8 Aralık 2026",
+      "valid_tr_time": "15:00 TSİ",
+      "images": {
+        "europe": {
+          "z500": "gercek/europe/z500/f144.png",
+          "t850": "gercek/europe/t850/f144.png",
+          "precip6h": "gercek/europe/precip6h/f144.png"
+        },
+        "turkey": {
+          "z500": "gercek/turkey/z500/f144.png",
+          "t850": "gercek/turkey/t850/f144.png",
+          "precip6h": "gercek/turkey/precip6h/f144.png"
+        }
+      },
+      "active_models": [
+        "IFS",
+        "AIFS",
+        "ENS",
+        "UKMO",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "precip_models": [
+        "IFS",
+        "AIFS",
+        "GEFS",
+        "GEM",
+        "ICON",
+        "GFS"
+      ],
+      "domain_consensus": {
+        "europe": 91.2,
+        "turkey": 93.7
+      }
+    }
+  ]
+}
