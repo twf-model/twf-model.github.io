@@ -1,4 +1,4 @@
-name: Update TWF Live Maps (Twice Daily)
+name: Update TWF Live Maps (4x Turbo Parallel)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: false
         default: "240"
       step:
-        description: "Saat adımı (6 veya 12)"
+        description: "Saat adımı (6)"
         required: false
         default: "6"
 
@@ -22,9 +22,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  prep:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    outputs:
+      run_date: ${{ steps.calc.outputs.run_date }}
+      run_hour: ${{ steps.calc.outputs.run_hour }}
+    steps:
+      - name: Calculate shared synoptic run (00Z or 12Z)
+        id: calc
+        run: |
+          python3 - << 'EOF'
+          from datetime import datetime, timedelta, timezone
+          import os
+          now = datetime.now(timezone.utc)
+          cand = now - timedelta(hours=5, minutes=30)
+          rh = 12 if cand.hour >= 12 else 0
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"run_date={cand.strftime('%Y%m%d')}\n")
+              f.write(f"run_hour={rh}\n")
+          print(f"Target run: {cand.strftime('%Y-%m-%d')} {rh:02d}Z")
+          EOF
+
+  build-chunks:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - chunk: "0"
+            hours: "0,6,12,18,24,30,36,42,48"
+          - chunk: "1"
+            hours: "54,60,66,72,78,84,90,96,102"
+          - chunk: "2"
+            hours: "108,114,120,126,132,138,144,150,156"
+          - chunk: "3"
+            hours: "162,168,174,180,186,192,198,204,210,216,222,228,234,240"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,25 +70,50 @@ jobs:
           environment-name: meteo_model
           cache-environment: true
 
-      - name: Generate TWF 0-240h (6h steps) maps
+      - name: Generate chunk ${{ matrix.chunk }} (${{ matrix.hours }})
         shell: bash -el {0}
         env:
           MPLCONFIGDIR: ${{ github.workspace }}/data/mplconfig
         run: |
-          MAX_H="${{ github.event.inputs.max_hour || '240' }}"
-          STEP_H="${{ github.event.inputs.step || '6' }}"
-          micromamba run -n meteo_model python generate_site.py --max-hour "$MAX_H" --step "$STEP_H"
+          micromamba run -n meteo_model python generate_site.py \
+            --hours "${{ matrix.hours }}" \
+            --run-date "${{ needs.prep.outputs.run_date }}" \
+            --run-hour "${{ needs.prep.outputs.run_hour }}" \
+            --out-dir "chunk_out_${{ matrix.chunk }}"
+
+      - name: Upload chunk ${{ matrix.chunk }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: twf-chunk-${{ matrix.chunk }}
+          path: chunk_out_${{ matrix.chunk }}
+          retention-days: 1
+
+  merge:
+    needs: build-chunks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all 4 chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: twf-chunk-*
+          path: chunks
+
+      - name: Merge chunks into docs/maps
+        run: python3 merge_site.py chunks
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload docs artifact for GitHub Pages
+      - name: Upload merged docs artifact for GitHub Pages
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
   deploy:
-    needs: build
+    needs: merge
     runs-on: ubuntu-latest
     environment:
       name: github-pages
