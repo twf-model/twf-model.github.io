@@ -302,6 +302,7 @@
         <button id="btnT850" data-layer="t850">850 hPa Sıcaklık</button>
         <button id="btnT500" data-layer="t500">500 hPa Sıcaklık</button>
         <button id="btnPrecip" data-layer="precip6h">6h Yağış &amp; Kar</button>
+        <button id="btnT2m" data-layer="t2m">2m Sıcaklık</button>
       </div>
       <div class="btn-group">
         <button id="btnPrev">◀ -6h</button>
@@ -436,9 +437,12 @@
       const dLabel = domainLabels[currentDomain] || currentDomain;
       consensusPill.textContent = `${dLabel} Tutarlılık: %${Math.round(domCons)}`;
 
-      const usedModels = (currentLayer === "precip6h" && f.precip_models && f.precip_models.length)
-        ? f.precip_models
-        : f.active_models;
+      let usedModels = f.active_models;
+      if (currentLayer === "precip6h" && f.precip_models && f.precip_models.length) {
+        usedModels = f.precip_models;
+      } else if (currentLayer === "t2m" && f.t2m_models && f.t2m_models.length) {
+        usedModels = f.t2m_models;
+      }
       activeModelsText.textContent = `Aktif Modeller (${usedModels.length}): ${usedModels.join(" + ")}`;
 
       document.querySelectorAll(".hour-item").forEach((b, i) => b.classList.toggle("active", i === currentIdx));

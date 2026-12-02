@@ -938,6 +938,135 @@ class MeteocielPlotter:
 
         return fig
 
+    def plot_t2m(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        domain: str = "europe",
+    ) -> plt.Figure:
+        """Render Map 5: Meteociel-style 2m Surface Temperature (°C) with 0°C line and city values."""
+        if result.t2m is None:
+            raise ValueError("2m temperature field is not available in BlendedEnsembleResult.")
+
+        cfg = self.styles["t2m"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
+
+        cmap = ListedColormap(colors)
+        cmap.set_under(cfg.get("under_color", colors[0]))
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
+        sub_lat, sub_lon, t2m_sub = self._slice_for_domain(domain, result.lat, result.lon, result.t2m)
+        t2m_smooth = gaussian_filter(np.nan_to_num(t2m_sub, nan=0.0), sigma=0.35, mode="nearest")
+        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
+
+        ax_map.contourf(
+            lon2d,
+            lat2d,
+            t2m_smooth,
+            levels=levels,
+            cmap=cmap,
+            norm=norm,
+            extend="both",
+            transform=ccrs.PlateCarree(),
+            zorder=2,
+        )
+
+        # Crisp black coastlines and country borders
+        ax_map.add_feature(self._coastlines, linewidth=float(dcfg.get("coastline_linewidth", 0.9)), zorder=5)
+        ax_map.add_feature(self._borders, linewidth=float(dcfg.get("border_linewidth", 0.65)), zorder=5)
+
+        # Emphasized 0°C freezing isotherm (solid thick black)
+        ax_map.contour(
+            lon2d,
+            lat2d,
+            t2m_smooth,
+            levels=[0.0],
+            colors="#000000",
+            linewidths=1.9,
+            linestyles="solid",
+            transform=ccrs.PlateCarree(),
+            zorder=7,
+        )
+
+        # Stamp Meteociel-style integer °C numbers at key cities/stations
+        if domain == "turkey":
+            sample_pts = [
+                (41.01, 28.98), (41.68, 26.56), (40.19, 29.06), (38.42, 27.14),
+                (36.89, 30.71), (37.87, 32.48), (39.93, 32.86), (40.73, 31.61),
+                (41.45, 31.79), (41.29, 36.33), (41.00, 39.72), (39.90, 41.27),
+                (40.60, 43.10), (38.50, 43.38), (37.91, 40.23), (37.07, 37.38),
+                (37.00, 35.32), (38.73, 35.49), (39.75, 37.02), (39.78, 30.52),
+                (38.76, 30.54), (37.21, 28.36), (35.18, 33.38), (37.98, 23.73),
+                (40.64, 22.94), (42.70, 23.32), (44.43, 26.10), (41.65, 41.64),
+                (38.35, 38.31), (42.03, 35.15), (36.81, 34.64), (39.65, 27.89),
+            ]
+            fsize = 8.4
+        else:
+            sample_pts = [
+                (41.01, 28.98), (39.93, 32.86), (39.90, 41.27), (36.89, 30.71),
+                (37.98, 23.73), (42.70, 23.32), (44.43, 26.10), (44.80, 20.46),
+                (47.50, 19.04), (48.21, 16.37), (50.08, 14.44), (52.23, 21.01),
+                (52.52, 13.40), (48.14, 11.58), (47.37, 8.54), (48.86, 2.35),
+                (43.30, 5.37), (51.51, -0.13), (53.35, -6.26), (55.95, -3.19),
+                (40.42, -3.70), (38.72, -9.14), (41.90, 12.50), (45.46, 9.19),
+                (52.37, 4.90), (55.68, 12.57), (59.91, 10.75), (59.33, 18.07),
+                (60.17, 24.94), (50.45, 30.52), (55.75, 37.62), (53.90, 27.57),
+                (64.15, -21.94), (36.75, 3.06), (36.80, 10.18), (33.57, -7.59),
+            ]
+            fsize = 7.6
+
+        x0, x1, y0, y1 = extent_m
+        pad_x = (x1 - x0) * 0.03
+        pad_y = (y1 - y0) * 0.04
+        for plat, plon in sample_pts:
+            # Nearest-neighbor sample on raw unsmoothed 0.25 deg T2m grid
+            ilat = int(np.argmin(np.abs(result.lat - plat)))
+            ilon = int(np.argmin(np.abs(result.lon - plon)))
+            val = float(result.t2m[ilat, ilon])
+            if not np.isfinite(val):
+                continue
+            xy = proj.transform_point(plon, plat, ccrs.PlateCarree())
+            if not (x0 + pad_x <= xy[0] <= x1 - pad_x and y0 + pad_y <= xy[1] <= y1 - pad_y):
+                continue
+            ax_map.text(
+                xy[0],
+                xy[1],
+                f"{int(round(val))}",
+                fontsize=fsize,
+                fontweight="bold",
+                color="#000000",
+                ha="center",
+                va="center",
+                zorder=12,
+                path_effects=[
+                    patheffects.withStroke(linewidth=2.3, foreground="#ffffff"),
+                    patheffects.Normal(),
+                ],
+            )
+
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "2m Yer Sıcaklığı (°C)"),
+            levels=levels,
+            colors=colors,
+            domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
+            models_override=result.t2m_models if result.t2m_models else None,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
     @staticmethod
     def save_gif(image_paths: Sequence[Path | str], output_gif: Path | str, duration_ms: int = 500) -> Path:
         """Assemble a sequence of PNG frames into an animated GIF."""

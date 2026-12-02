@@ -39,6 +39,7 @@ class BlendedEnsembleResult:
     consensus_score: float  # Europe default 0..100
     t500: Optional[np.ndarray] = None  # deg C
     t2m: Optional[np.ndarray] = None  # 2-meter surface temperature in deg C
+    t2m_models: List[str] = field(default_factory=list)
     precip6h: Optional[np.ndarray] = None  # 6-hour PMM precipitation in mm
     precip_models: List[str] = field(default_factory=list)
     domain_consensus: Dict[str, float] = field(default_factory=dict)
@@ -320,12 +321,14 @@ class RegionalSuperBlender:
 
         # Blend optional 2m surface temperature across participating models
         t2m_b = None
+        t2m_labels: List[str] = []
         t2m_indices = [i for i, m in enumerate(model_fields) if m.t2m is not None]
         if t2m_indices:
             t2_stack = np.stack([model_fields[i].t2m for i in t2m_indices], axis=0)
             t2_w = base_weights[t2m_indices]
             t2_w = t2_w / np.maximum(np.sum(t2_w, axis=0, keepdims=True), 1e-12)
             t2m_b, _, _, _ = self._blend_single_field(t2_stack, t2_w)
+            t2m_labels = [model_fields[i].label for i in t2m_indices]
 
         # Blend optional 6-hour precipitation via PMM across participating models
         precip6h_b = None
@@ -364,6 +367,7 @@ class RegionalSuperBlender:
             t850=t850_b,
             t500=t500_b,
             t2m=t2m_b,
+            t2m_models=t2m_labels,
             precip6h=precip6h_b,
             precip_models=precip_labels,
             z500_std=z500_std,

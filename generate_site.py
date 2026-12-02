@@ -24,12 +24,12 @@ logger = logging.getLogger("TWF_SITE_GEN")
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
-# Smart per-domain layer plan to keep full 0-240h GitHub Actions builds fast (~22-25 min)
+# Smart per-domain layer plan to keep full 0-240h GitHub Actions builds fast (~7-8 min on 4 parallel runners)
 DOMAIN_LAYERS: Dict[str, List[str]] = {
-    "europe": ["z500", "t850", "t500", "precip6h"],
+    "europe": ["z500", "t850", "t500", "precip6h", "t2m"],
     "europe_lcc": ["z500", "t850", "t500"],
     "nh": ["z500", "t850"],
-    "turkey": ["z500", "t850", "t500", "precip6h"],
+    "turkey": ["z500", "t850", "t500", "precip6h", "t2m"],
 }
 
 
@@ -157,6 +157,13 @@ def main() -> int:
                     optimize_png(p)
                     d_map["precip6h"] = f"maps/{dkey}/precip6h/f{h:03d}.png"
 
+                if "t2m" in layers_for_d and blended.t2m is not None:
+                    p = out_root / dkey / "t2m" / f"f{h:03d}.png"
+                    fig = plotter.plot_t2m(blended, output_path=p, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["t2m"] = f"maps/{dkey}/t2m/f{h:03d}.png"
+
                 domain_imgs[dkey] = d_map
 
             valid_tr = run_time + timedelta(hours=h + tz_offset)
@@ -171,6 +178,7 @@ def main() -> int:
                     "images": domain_imgs,
                     "active_models": blended.active_models,
                     "precip_models": blended.precip_models,
+                    "t2m_models": blended.t2m_models,
                     "consensus": round(float(blended.consensus_score), 1),
                     "domain_consensus": {
                         k: round(float(v), 1)
