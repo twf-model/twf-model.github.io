@@ -295,20 +295,34 @@ class ABRadarPlotter:
         ax_map.add_feature(self._coastlines, linewidth=0.95, zorder=6)
         ax_map.add_feature(self._borders, linewidth=0.65, zorder=6)
 
-        # Plot subtle scatter dots for all 80 individual ensemble AB centers
+        # Plot subtle scatter dots for all 130 individual ensemble AB centers (IFS / AIFS-AI / GEFS)
         if analysis.member_centers:
             ens_lons = [c.lon for c in analysis.member_centers if c.source == "ens"]
             ens_lats = [c.lat for c in analysis.member_centers if c.source == "ens"]
+            aifs_lons = [c.lon for c in analysis.member_centers if c.source == "aifs"]
+            aifs_lats = [c.lat for c in analysis.member_centers if c.source == "aifs"]
             gefs_lons = [c.lon for c in analysis.member_centers if c.source == "gefs"]
             gefs_lats = [c.lat for c in analysis.member_centers if c.source == "gefs"]
             if ens_lons:
                 ax_map.scatter(
                     ens_lons,
                     ens_lats,
-                    s=18,
+                    s=16,
                     facecolor="#0f172a",
                     edgecolor="#ffffff",
-                    linewidth=0.6,
+                    linewidth=0.5,
+                    alpha=0.62,
+                    transform=ccrs.PlateCarree(),
+                    zorder=8,
+                )
+            if aifs_lons:
+                ax_map.scatter(
+                    aifs_lons,
+                    aifs_lats,
+                    s=16,
+                    facecolor="#9333ea",
+                    edgecolor="#ffffff",
+                    linewidth=0.5,
                     alpha=0.65,
                     transform=ccrs.PlateCarree(),
                     zorder=8,
@@ -317,11 +331,11 @@ class ABRadarPlotter:
                 ax_map.scatter(
                     gefs_lons,
                     gefs_lats,
-                    s=16,
+                    s=15,
                     facecolor="#0284c7",
                     edgecolor="#ffffff",
                     linewidth=0.5,
-                    alpha=0.65,
+                    alpha=0.62,
                     transform=ccrs.PlateCarree(),
                     zorder=8,
                 )
@@ -387,7 +401,7 @@ class ABRadarPlotter:
                 )
 
         sub_r = (
-            f"{analysis.total_members} Senaryo ({analysis.ens_count} ENS + {analysis.gefs_count} GEFS) + {p_src_tag} | "
+            f"{analysis.total_members} Senaryo ({analysis.ens_count} IFS + {analysis.aifs_count} AIFS-AI + {analysis.gefs_count} GEFS) + {p_src_tag} | "
             f"Max AB: %{int(round(analysis.overall_ab_prob))}"
         )
         bar_colors = ["#ffffff"] + colors
@@ -532,12 +546,12 @@ class ABRadarPlotter:
                 bbox=dict(boxstyle="round,pad=0.28", facecolor="#0f172a", edgecolor="#38bdf8", linewidth=1.0, alpha=0.88),
             )
 
-        sub_r = f"Deniz Sıcaklığı ({analysis.sst_source}) + 300hPa Jet (Mavi) + 500hPa Vortisite (Sarı)"
+        sub_r = f"Uydu SST ({analysis.sst_source}) + 300hPa Jet (Mavi) + 500hPa Vortisite (Sarı)"
         self._draw_chrome(
             ax_map=ax_map,
             ax_strip=ax_strip,
             analysis=analysis,
-            title_tr="Deniz Sıcaklığı (SST − T500 °C) & Jet",
+            title_tr="Deniz–500hPa Farkı (Δ500 °C) & Jet",
             subtitle_right=sub_r,
             levels=levels,
             colors=colors,

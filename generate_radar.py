@@ -17,12 +17,14 @@ from PIL import Image
 from plotting.meteociel_plot import format_tr_date, format_tr_run
 from radar.cyclone_analyzer import SEA_BOXES, TurkeyABRadarAnalyzer
 from radar.data_sources import (
+    fetch_aifs_50_members_mslp,
     fetch_ecmwf_50_members_mslp,
     fetch_gefs_30_members_mslp,
     fetch_gfs_dynamics,
     fetch_icon_eu_mslp,
     fetch_live_metar_stations,
     fetch_satellite_sst,
+    fetch_ukmo_10km_mslp,
 )
 from radar.radar_plot import ABRadarPlotter
 
@@ -101,24 +103,34 @@ def main() -> int:
 
     frames_out: List[Dict[str, Any]] = []
     history_min_p: Dict[int, Dict[str, float]] = {}
-    track_history: Dict[str, List[tuple]] = {k: [] for k in SEA_BOXES}
     metar_comparison: List[Dict[str, Any]] = []
+
+    # Pick the forecast hour closest to RIGHT NOW (UTC) for honest live METAR comparison!
+    now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    elapsed_since_run_h = max(0.0, (now_utc_naive - run_time).total_seconds() / 3600.0)
+    metar_target_h = min(hours, key=lambda x: abs(x - elapsed_since_run_h))
+    metar_matched_h = metar_target_h
+    fallback_mslp_for_metar = None
 
     for h in hours:
         t0 = time.monotonic()
         try:
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=6) as pool:
                 f_ens = pool.submit(fetch_ecmwf_50_members_mslp, cache_dir, run_time, h)
+                f_aifs = pool.submit(fetch_aifs_50_members_mslp, cache_dir, run_time, h)
                 f_gefs = pool.submit(fetch_gefs_30_members_mslp, cache_dir, run_time, h)
                 f_gfs = pool.submit(fetch_gfs_dynamics, cache_dir, run_time, h)
                 f_icon = pool.submit(fetch_icon_eu_mslp, cache_dir, run_time, h)
+                f_ukmo = pool.submit(fetch_ukmo_10km_mslp, cache_dir, run_time, h)
 
                 ens50 = f_ens.result()
+                aifs50 = f_aifs.result()
                 gefs30 = f_gefs.result()
                 gfs_dyn = f_gfs.result()
                 icon_eu = f_icon.result()
+                ukmo_mslp = f_ukmo.result()
 
-            if ens50 is None and gefs30 is None and "mslp" not in gfs_dyn:
+            if ens50 is None and aifs50 is None and gefs30 is None and "mslp" not in gfs_dyn:
                 logger.warning("[+%03dh] No MSLP sources succeeded, skipping.", h)
                 continue
 
@@ -127,9 +139,11 @@ def main() -> int:
                 run_time=run_time,
                 lead_hour=h,
                 ens50_mslp=ens50,
+                aifs50_mslp=aifs50,
                 gefs30_mslp=gefs30,
                 gfs_dyn=gfs_dyn,
                 icon_eu_tuple=icon_eu,
+                ukmo_mslp=ukmo_mslp,
                 sst_c=sst_c,
                 sst_source=sst_source,
                 prev24_sea_min_p=prev24,
@@ -139,21 +153,15 @@ def main() -> int:
                 skey: float(st["basin_mean_min_hpa"]) for skey, st in analysis.sea_stats.items()
             }
 
-            if not metar_comparison and raw_metar:
+            if fallback_mslp_for_metar is None:
+                fallback_mslp_for_metar = (h, analysis.ens_mean_mslp)
+            if h == metar_target_h and raw_metar:
                 metar_comparison = analyzer.compare_metar_with_model(raw_metar, analysis.ens_mean_mslp)
-
-            # Update continuous trajectory track per sea (reset if AB disappears for >24h)
-            for skey, st in analysis.sea_stats.items():
-                if st["ab_prob_pct"] >= 18.0 and st["center_lat"] is not None and st["center_lon"] is not None:
-                    if track_history[skey] and (h - track_history[skey][-1][0]) > 24:
-                        track_history[skey] = []
-                    track_history[skey].append((h, float(st["center_lat"]), float(st["center_lon"])))
-                elif track_history[skey] and (h - track_history[skey][-1][0]) > 24:
-                    track_history[skey] = []
+                metar_matched_h = h
 
             # Render both AB Radar maps
             p_ab = out_root / "ab_prob" / f"f{h:03d}.png"
-            fig1 = plotter.plot_ab_probability(analysis, p_ab, track_history=track_history)
+            fig1 = plotter.plot_ab_probability(analysis, p_ab)
             plt.close(fig1)
             optimize_png(p_ab)
 
@@ -172,8 +180,10 @@ def main() -> int:
                     "sea_fuel_img": f"radar/sea_fuel/f{h:03d}.png",
                     "total_members": analysis.total_members,
                     "ens_count": analysis.ens_count,
+                    "aifs_count": analysis.aifs_count,
                     "gefs_count": analysis.gefs_count,
                     "icon_eu_available": analysis.icon_eu_available,
+                    "ukmo_available": analysis.ukmo_available,
                     "overall_ab_prob": analysis.overall_ab_prob,
                     "dominant_sea": analysis.dominant_sea,
                     "dominant_location": analysis.dominant_location,
@@ -185,19 +195,25 @@ def main() -> int:
             s_akd = analysis.sea_stats["akdeniz"]["ab_prob_pct"]
             s_kar = analysis.sea_stats["karadeniz"]["ab_prob_pct"]
             logger.info(
-                "[RADAR +%03dh] OK (%.1fs) | %d mem (%d ENS + %d GEFS) ICON-EU=%s | Ege=%.0f%% Akd=%.0f%% Kar=%.0f%%",
+                "[RADAR +%03dh] OK (%.1fs) | %d mem (%d IFS + %d AIFS + %d GEFS) ICON-EU=%s UKMO=%s | Ege=%.0f%% Akd=%.0f%% Kar=%.0f%%",
                 h,
                 dt_s,
                 analysis.total_members,
                 analysis.ens_count,
+                analysis.aifs_count,
                 analysis.gefs_count,
                 "OK" if analysis.icon_eu_available else "-",
+                "OK" if analysis.ukmo_available else "-",
                 s_ege,
                 s_akd,
                 s_kar,
             )
         except Exception as exc:
             logger.error("[RADAR +%03dh] Failed: %s", h, exc)
+
+    if not metar_comparison and raw_metar and fallback_mslp_for_metar is not None:
+        metar_matched_h, fb_mslp = fallback_mslp_for_metar
+        metar_comparison = analyzer.compare_metar_with_model(raw_metar, fb_mslp)
 
     if not frames_out:
         logger.error("No AB Radar frames generated!")
@@ -237,13 +253,16 @@ def main() -> int:
         "step_hours": args.step,
         "sst_source": sst_source,
         "sources": [
-            "ECMWF ENS 50 Tekil Üye (0.25°)",
+            "ECMWF IFS ENS 50 Tekil Üye (0.25°)",
+            "ECMWF AIFS-ENS 50 Yapay Zeka Üyesi (0.25°)",
             "NOAA GEFS 30 Tekil Üye (0.50°)",
             "DWD ICON-EU Sınırlı Alan (6.5 km)",
+            "UKMO Global 10 km",
             "NOAA OISST v2.1 Uydu Deniz Sıcaklığı",
             "GFS 300 hPa Jet + 500 hPa Vortisite + CAPE",
-            "Canlı Kıyı/Ada METAR İstasyonları",
+            "15 Canlı Kıyı/Ada METAR İstasyonu",
         ],
+        "metar_matched_hour": metar_matched_h,
         "peak_summary": peak_summary,
         "metar_live": metar_comparison,
         "frames": frames_out,

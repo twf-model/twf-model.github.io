@@ -34,7 +34,7 @@ _LON2D, _LAT2D = np.meshgrid(RADAR_LON, RADAR_LAT)
 _RADAR_PTS = np.column_stack([_LAT2D.ravel(), _LON2D.ravel()])
 RADAR_SHAPE = (len(RADAR_LAT), len(RADAR_LON))
 
-# Key coastal, island & inland METAR stations around Turkey & 3 Seas for live pressure check
+# Pure sea-level coastal & island METAR stations around Turkey & 3 Seas (no high-altitude QNH bias!)
 METAR_STATIONS: Dict[str, Tuple[str, str, float, float]] = {
     # ICAO: (Display Name, Sea/Region, lat, lon)
     "LTFM": ("İstanbul", "Karadeniz/Marmara", 41.26, 28.74),
@@ -45,13 +45,11 @@ METAR_STATIONS: Dict[str, Tuple[str, str, float, float]] = {
     "LTDA": ("Hatay", "D. Akdeniz", 36.36, 36.28),
     "LTFH": ("Samsun", "Karadeniz", 41.25, 36.56),
     "LTCG": ("Trabzon", "Karadeniz", 41.00, 39.79),
-    "LTAC": ("Ankara", "İç Anadolu", 40.13, 32.99),
     "LGAV": ("Atina", "Ege", 37.94, 23.94),
     "LGRP": ("Rodos", "D. Akdeniz/Ege", 36.41, 28.09),
     "LGIR": ("Girit (Heraklion)", "D. Akdeniz", 35.34, 25.18),
     "LCLK": ("Kıbrıs (Larnaka)", "D. Akdeniz", 34.88, 33.62),
     "LCPH": ("Kıbrıs (Baf)", "D. Akdeniz", 34.72, 32.49),
-    "LBSF": ("Sofya", "Balkanlar", 42.70, 23.41),
     "LROP": ("Bükreş", "Batı Karadeniz", 44.57, 26.08),
     "UGSB": ("Batum", "Doğu Karadeniz", 41.61, 41.60),
 }
@@ -376,26 +374,26 @@ def fetch_gfs_dynamics(
     return out
 
 
-def fetch_ecmwf_50_members_mslp(
-    cache_dir: Path, run_time: datetime, lead_hour: int
+def _fetch_ecmwf_pf_stack(
+    cache_dir: Path, run_time: datetime, lead_hour: int, model_name: str, tag: str
 ) -> Optional[np.ndarray]:
     """
-    Fetch ALL 50 individual perturbed ECMWF ENS members (type='pf', param='msl', 0.25 deg)
-    and return stacked array of shape (N_members, RADAR_H, RADAR_W) in hPa.
+    Fetch ALL 50 individual perturbed members from ECMWF Open Data (model='ifs' or 'aifs-ens',
+    stream='enfo', type='pf', param='msl', 0.25 deg) -> (50, RADAR_H, RADAR_W) in hPa.
     """
     date_str = run_time.strftime("%Y%m%d")
     hh = f"{run_time.hour:02d}"
     fff = f"{lead_hour:03d}"
-    npz_path = cache_dir / f"ens50_msl_{date_str}{hh}_f{fff}.npz"
+    npz_path = cache_dir / f"{tag}_msl_{date_str}{hh}_f{fff}.npz"
     if npz_path.exists():
         try:
             return np.load(npz_path)["mslp"].astype(np.float32)
         except Exception:
             pass
 
-    grib_path = cache_dir / f"ens50_msl_{date_str}{hh}_f{fff}.grib2"
+    grib_path = cache_dir / f"{tag}_msl_{date_str}{hh}_f{fff}.grib2"
     try:
-        client = Client(source="ecmwf", model="ifs", resol="0p25")
+        client = Client(source="ecmwf", model=model_name, resol="0p25")
         tmp = grib_path.with_suffix(".grib2.part")
         if tmp.exists():
             tmp.unlink()
@@ -424,7 +422,6 @@ def fetch_ecmwf_50_members_mslp(
                 for d in datasets:
                     d.close()
 
-        # Remove big 25MB GRIB right after cropping to save disk space
         try:
             grib_path.unlink()
         except OSError:
@@ -435,7 +432,6 @@ def fetch_ecmwf_50_members_mslp(
         if float(np.nanmedian(raw[0])) > 2000.0:
             raw = raw / 100.0
 
-        # Vectorized crop + direct exact slice (ECMWF is already on 0.25 deg grid!)
         if np.nanmax(lon) > 180.0:
             lon = ((lon + 180.0) % 360.0) - 180.0
         lon_ord = np.argsort(lon)
@@ -445,7 +441,6 @@ def fetch_ecmwf_50_members_mslp(
             lat = lat[::-1]
             raw = raw[:, ::-1, :]
 
-        # Interpolate each member cleanly to exact RADAR_LAT x RADAR_LON
         lat_m = (lat >= RADAR_LAT_MIN - 1.0) & (lat <= RADAR_LAT_MAX + 1.0)
         lon_m = (lon >= RADAR_LON_MIN - 1.0) & (lon <= RADAR_LON_MAX + 1.0)
         sub_lat = lat[lat_m]
@@ -466,15 +461,72 @@ def fetch_ecmwf_50_members_mslp(
             )
 
         np.savez(npz_path, mslp=stack)
-        logger.info("[RADAR-ENS50] Loaded %d ECMWF ENS members for +%dh.", stack.shape[0], lead_hour)
+        logger.info("[RADAR-%s] Loaded %d members for +%dh.", tag.upper(), stack.shape[0], lead_hour)
         return stack
     except Exception as exc:
-        logger.warning("[RADAR-ENS50] Failed for +%dh: %s", lead_hour, exc)
+        logger.warning("[RADAR-%s] Failed for +%dh: %s", tag.upper(), lead_hour, exc)
         if grib_path.exists():
             try:
                 grib_path.unlink()
             except OSError:
                 pass
+        return None
+
+
+def fetch_ecmwf_50_members_mslp(
+    cache_dir: Path, run_time: datetime, lead_hour: int
+) -> Optional[np.ndarray]:
+    """Fetch ALL 50 individual perturbed ECMWF IFS ENS members (0.25 deg)."""
+    return _fetch_ecmwf_pf_stack(cache_dir, run_time, lead_hour, model_name="ifs", tag="ens50")
+
+
+def fetch_aifs_50_members_mslp(
+    cache_dir: Path, run_time: datetime, lead_hour: int
+) -> Optional[np.ndarray]:
+    """Fetch ALL 50 individual perturbed ECMWF AIFS-ENS AI members (0.25 deg)."""
+    return _fetch_ecmwf_pf_stack(cache_dir, run_time, lead_hour, model_name="aifs-ens", tag="aifs50")
+
+
+def fetch_ukmo_10km_mslp(
+    cache_dir: Path, run_time: datetime, lead_hour: int
+) -> Optional[np.ndarray]:
+    """Fetch Met Office UKMO Global 10km MSLP (~4 MB S3 NetCDF, 0-168h) onto the radar grid."""
+    if lead_hour > 168:
+        return None
+    run_iso = run_time.strftime("%Y%m%dT%H00Z")
+    valid_iso = (run_time + timedelta(hours=lead_hour)).strftime("%Y%m%dT%H00Z")
+    pt_str = f"PT{lead_hour:04d}H00M"
+    nc_path = cache_dir / f"ukmo_mslp_{run_iso}_f{lead_hour:03d}.nc"
+    url = (
+        f"https://met-office-atmospheric-model-data.s3.amazonaws.com/global-deterministic-10km/"
+        f"{run_iso}/{valid_iso}-{pt_str}-pressure_at_mean_sea_level.nc"
+    )
+    try:
+        if not (nc_path.exists() and nc_path.stat().st_size > 100_000):
+            session = requests.Session()
+            download_file_with_deadline(session, url, nc_path, max_seconds=20.0, connect_timeout=7.0, read_timeout=12.0)
+        with ECCODES_LOCK:
+            ds = xr.open_dataset(str(nc_path), engine="netcdf4")
+            try:
+                da = next(
+                    v for n, v in ds.data_vars.items()
+                    if "bnds" not in n.lower() and "bounds" not in n.lower() and "crs" not in n.lower() and v.ndim >= 2
+                ).squeeze(drop=True)
+                lat_c = next(c for c in da.coords if "lat" in c.lower())
+                lon_c = next(c for c in da.coords if "lon" in c.lower())
+                lat = np.asarray(da[lat_c].values, dtype=np.float64).copy()
+                lon = np.asarray(da[lon_c].values, dtype=np.float64).copy()
+                vals = np.asarray(da.values, dtype=np.float32).copy()
+            finally:
+                ds.close()
+        try:
+            nc_path.unlink()
+        except OSError:
+            pass
+        mslp = vals / 100.0 if float(np.nanmedian(vals)) > 2000.0 else vals
+        return interp_to_radar_grid(lat, lon, mslp)
+    except Exception as exc:
+        logger.debug("[RADAR-UKMO] Failed for +%dh: %s", lead_hour, exc)
         return None
 
 

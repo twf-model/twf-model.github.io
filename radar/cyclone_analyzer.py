@@ -104,8 +104,10 @@ class RadarStepAnalysis:
     member_centers: List[DetectedCenter] = field(default_factory=list)
     total_members: int = 0
     ens_count: int = 0
+    aifs_count: int = 0
     gefs_count: int = 0
     icon_eu_available: bool = False
+    ukmo_available: bool = False
     sst_source: str = ""
     sea_stats: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     overall_ab_prob: float = 0.0
@@ -183,39 +185,49 @@ class TurkeyABRadarAnalyzer:
         run_time: datetime,
         lead_hour: int,
         ens50_mslp: Optional[np.ndarray],
+        aifs50_mslp: Optional[np.ndarray],
         gefs30_mslp: Optional[np.ndarray],
         gfs_dyn: Dict[str, np.ndarray],
         icon_eu_tuple: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]],
+        ukmo_mslp: Optional[np.ndarray],
         sst_c: Optional[np.ndarray],
         sst_source: str,
         prev24_sea_min_p: Optional[Dict[str, float]] = None,
     ) -> RadarStepAnalysis:
-        """Combine 80 individual ensemble members + ICON-EU 6.5km + Satellite SST + GFS upper-air."""
+        """Combine 130 individual ensemble members (50 IFS + 50 AIFS-AI + 30 GEFS) + ICON-EU 6.5km + UKMO 10km + Satellite SST."""
         all_members: List[Tuple[np.ndarray, str, float]] = []
         ens_n = 0
+        aifs_n = 0
         gefs_n = 0
 
-        # Weighting: ECMWF ENS 50 members get 60% total probability weight, GEFS 30 members get 40%
+        # Optimal skill-balanced ensemble weighting:
+        # 50 ECMWF IFS ENS = 40%, 50 ECMWF AIFS-ENS (AI) = 35%, 30 NOAA GEFS = 25%
         if ens50_mslp is not None and ens50_mslp.shape[0] > 0:
             ens_n = int(ens50_mslp.shape[0])
-            w_ens = 0.60 / ens_n
+            w_ens = 0.40 / ens_n
             for i in range(ens_n):
                 all_members.append((ens50_mslp[i], "ens", w_ens))
 
+        if aifs50_mslp is not None and aifs50_mslp.shape[0] > 0:
+            aifs_n = int(aifs50_mslp.shape[0])
+            w_aifs = 0.35 / aifs_n
+            for i in range(aifs_n):
+                all_members.append((aifs50_mslp[i], "aifs", w_aifs))
+
         if gefs30_mslp is not None and gefs30_mslp.shape[0] > 0:
             gefs_n = int(gefs30_mslp.shape[0])
-            w_gefs = 0.40 / gefs_n
+            w_gefs = 0.25 / gefs_n
             for i in range(gefs_n):
                 all_members.append((gefs30_mslp[i], "gefs", w_gefs))
 
-        # Re-normalize member weights if only one ensemble is available
+        # Re-normalize member weights if any ensemble subset is missing
         total_w = sum(w for _, _, w in all_members)
         if total_w > 0:
             all_members = [(arr, src, w / total_w) for arr, src, w in all_members]
         elif "mslp" in gfs_dyn:
             all_members = [(gfs_dyn["mslp"], "gfs", 1.0)]
 
-        total_members = ens_n + gefs_n
+        total_members = ens_n + aifs_n + gefs_n
         ens_mean_mslp = np.mean([arr for arr, _, _ in all_members], axis=0).astype(np.float32)
 
         # Detect closed lows in every single member & build spatial strike probability heatmap
@@ -263,13 +275,17 @@ class TurkeyABRadarAnalyzer:
         strike_prob_pct = gaussian_filter(strike_weight_grid * 100.0, sigma=1.1, mode="nearest")
         strike_prob_pct = np.clip(strike_prob_pct, 0.0, 100.0).astype(np.float32)
 
-        # ICON-EU 6.5 km Limited-Area confirmation
+        # ICON-EU 6.5 km Limited-Area & UKMO 10 km Global confirmation
         icon_eu_lat = icon_eu_lon = icon_eu_mslp = None
         icon_eu_centers: List[DetectedCenter] = []
         if icon_eu_tuple is not None:
             icon_eu_lat, icon_eu_lon, icon_eu_mslp = icon_eu_tuple
             icon_on_radar = interp_to_radar_grid(icon_eu_lat, icon_eu_lon, icon_eu_mslp)
             icon_eu_centers = self._detect_closed_lows(icon_on_radar, source="icon_eu", weight=1.0)
+
+        ukmo_centers: List[DetectedCenter] = []
+        if ukmo_mslp is not None:
+            ukmo_centers = self._detect_closed_lows(ukmo_mslp, source="ukmo", weight=1.0)
 
         # Physical Sea Fuel & Upper-Air Triggers (Satellite SST + GFS 300 hPa Jet + 500 hPa Vort + CAPE)
         t500 = gfs_dyn.get("t500")
@@ -328,13 +344,20 @@ class TurkeyABRadarAnalyzer:
             if prev24_sea_min_p and skey in prev24_sea_min_p:
                 dp_24h = round(mean_basin_min - prev24_sea_min_p[skey], 1)
 
-            # ICON-EU 6.5km confirmation in this sea
+            # ICON-EU 6.5km & UKMO 10km confirmations in this sea
             icon_in_box = [
                 c
                 for c in icon_eu_centers
                 if box["lat_min"] <= c.lat <= box["lat_max"] and box["lon_min"] <= c.lon <= box["lon_max"]
             ]
             icon_eu_min_p = round(min(c.min_p_hpa for c in icon_in_box), 1) if icon_in_box else None
+
+            ukmo_in_box = [
+                c
+                for c in ukmo_centers
+                if box["lat_min"] <= c.lat <= box["lat_max"] and box["lon_min"] <= c.lon <= box["lon_max"]
+            ]
+            ukmo_min_p = round(min(c.min_p_hpa for c in ukmo_in_box), 1) if ukmo_in_box else None
 
             # Most probable AB center coordinates & Turkish geographic name
             if sea_hit_coords[skey]:
@@ -367,6 +390,8 @@ class TurkeyABRadarAnalyzer:
                 "dp_24h_hpa": dp_24h,
                 "icon_eu_confirmed": icon_eu_min_p is not None,
                 "icon_eu_min_p_hpa": icon_eu_min_p,
+                "ukmo_confirmed": ukmo_min_p is not None,
+                "ukmo_min_p_hpa": ukmo_min_p,
                 "center_lat": round(c_lat, 2) if c_lat is not None else None,
                 "center_lon": round(c_lon, 2) if c_lon is not None else None,
                 "location_tr": loc_label,
@@ -405,8 +430,10 @@ class TurkeyABRadarAnalyzer:
             member_centers=member_centers,
             total_members=total_members,
             ens_count=ens_n,
+            aifs_count=aifs_n,
             gefs_count=gefs_n,
             icon_eu_available=icon_eu_mslp is not None,
+            ukmo_available=ukmo_mslp is not None,
             sst_source=sst_source,
             sea_stats=sea_stats,
             overall_ab_prob=overall_prob,
@@ -415,21 +442,24 @@ class TurkeyABRadarAnalyzer:
         )
 
     def compare_metar_with_model(
-        self, metar_stations: List[Dict[str, Any]], model_mslp_0h: np.ndarray
+        self, metar_stations: List[Dict[str, Any]], model_mslp_now: np.ndarray
     ) -> List[Dict[str, Any]]:
-        """Compare live observed coastal/island METAR pressure against 0h model analysis."""
+        """Compare live coastal/island METAR pressure against the nearest current valid model hour."""
         enriched: List[Dict[str, Any]] = []
         for st in metar_stations:
             ilat = int(np.argmin(np.abs(self.lat - st["lat"])))
             ilon = int(np.argmin(np.abs(self.lon - st["lon"])))
-            mod_p = float(model_mslp_0h[ilat, ilon])
-            diff = round(st["obs_mslp"] - mod_p, 1)
+            mod_p = float(model_mslp_now[ilat, ilon])
+            obs_p = float(st["obs_mslp"])
+            diff = round(obs_p - mod_p, 1)
             row = dict(st)
             row["model_mslp"] = round(mod_p, 1)
             row["diff_hpa"] = diff
-            if diff <= -2.0:
+            if obs_p <= 1014.0 and diff <= -2.0:
                 row["signal"] = "AB ERKEN DERİNLEŞİYOR"
-            elif diff >= 2.0:
+            elif obs_p > 1014.0 and diff <= -2.5:
+                row["signal"] = "YB GEVŞİYOR"
+            elif mod_p <= 1014.0 and diff >= 2.5:
                 row["signal"] = "MODEL FAZLA DERİN"
             else:
                 row["signal"] = "UYUMLU"

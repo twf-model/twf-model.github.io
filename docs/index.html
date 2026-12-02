@@ -537,8 +537,8 @@
 
       <div class="toolbar">
         <div class="btn-group">
-          <button id="btnRadarProb" class="active" data-rlayer="ab_prob">🎯 AB Olasılık &amp; Rota (80 Senaryo + ICON-EU)</button>
-          <button id="btnRadarFuel" data-rlayer="sea_fuel">🌊 Deniz Sıcaklığı (SST) &amp; 300 hPa Jet</button>
+          <button id="btnRadarProb" class="active" data-rlayer="ab_prob">🎯 AB Olasılık (130 Senaryo + ICON-EU + UKMO)</button>
+          <button id="btnRadarFuel" data-rlayer="sea_fuel">🌊 Deniz–500hPa Farkı (Δ500) &amp; Jet</button>
         </div>
         <div class="btn-group">
           <button id="btnRPrev">◀ -12h</button>
@@ -588,7 +588,7 @@
 
       <div class="metar-box">
         <div class="radar-chart-title">
-          <span>📡 Canlı Kıyı &amp; Ada Basınç Gözlemleri (METAR vs 0h Model — Erken Derinleşme Kontrolü)</span>
+          <span id="metarTitleSpan">📡 Canlı Kıyı &amp; Ada Basınç Gözlemleri (METAR vs Model)</span>
           <span id="radarSstInfo" style="font-size:0.75rem; color:var(--accent);">--</span>
         </div>
         <div style="overflow-x:auto;">
@@ -598,7 +598,7 @@
                 <th>İstasyon</th>
                 <th>Bölge / Deniz</th>
                 <th>Gözlenen Basınç</th>
-                <th>Model (0h)</th>
+                <th id="metarModelCol">Model</th>
                 <th>Fark (ΔP)</th>
                 <th>Sıcaklık</th>
                 <th>Rüzgâr</th>
@@ -831,7 +831,8 @@
       btnRDownload.href = url;
       btnRDownload.download = `TWF_AB_RADAR_${radarLayer}_f${String(f.hour).padStart(3, "0")}.png`;
 
-      radarStatusLeft.textContent = `Aktif: ${f.total_members} Senaryo (${f.ens_count} ECMWF ENS + ${f.gefs_count} GEFS) • ICON-EU 6.5km: ${f.icon_eu_available ? "AKTİF" : "120h+"} • Uydu Deniz Sıcaklığı`;
+      const aifsPart = f.aifs_count ? ` + ${f.aifs_count} AIFS-AI` : "";
+      radarStatusLeft.textContent = `Aktif: ${f.total_members} Senaryo (${f.ens_count} IFS${aifsPart} + ${f.gefs_count} GEFS) • ICON-EU 6.5km: ${f.icon_eu_available ? "AKTİF" : "120h+"} • UKMO 10km: ${f.ukmo_available ? "AKTİF" : "-"}`;
       radarStatusRight.textContent = `+${f.hour}h • ${f.valid_tr_date} ${f.valid_tr_time}`;
       radarSlider.value = radarIdx;
       radarHourReadout.textContent = `+${f.hour}h`;
@@ -845,7 +846,8 @@
         const pk = radarManifest.peak_summary ? radarManifest.peak_summary[skey] : null;
         if (!st) return;
         const rCls = st.risk_level === "YÜKSEK" ? "risk-yuksek" : (st.risk_level === "ORTA" ? "risk-orta" : (st.risk_level === "DÜŞÜK" ? "risk-dusuk" : ""));
-        const iconTxt = st.icon_eu_confirmed ? `Evet (${st.icon_eu_min_p_hpa} hPa)` : (f.icon_eu_available ? "Kapalı AB yok" : "120h sonrası");
+        const iconTxt = st.icon_eu_confirmed ? `✓ ${st.icon_eu_min_p_hpa}hPa` : (f.icon_eu_available ? "✗" : "—");
+        const ukmoTxt = st.ukmo_confirmed ? `✓ ${st.ukmo_min_p_hpa}hPa` : (f.ukmo_available ? "✗" : "—");
         const dpTxt = st.dp_24h_hpa !== null && st.dp_24h_hpa !== undefined ? `${st.dp_24h_hpa > 0 ? "+" : ""}${st.dp_24h_hpa} hPa` : "—";
         const card = document.createElement("div");
         card.className = `sea-card ${rCls}`;
@@ -863,9 +865,9 @@
           <div class="sea-meta">
             <div>📍 Konum: <strong>${st.location_tr}</strong></div>
             <div>📉 Basınç: <strong>${st.mean_min_p_hpa} hPa</strong> (En derin: ${st.deepest_p_hpa} | 24s ΔP: ${dpTxt})</div>
-            <div>🛰️ ICON-EU 6.5km: <strong>${iconTxt}</strong></div>
-            <div>🌊 Deniz Sıcaklığı: <strong>${st.sst_mean_c ?? "--"}°C</strong> • Δ500: <strong>${st.sst_minus_t500_c ?? "--"}°C</strong> • Jet: <strong>${st.jet300_max_kt ?? "--"} kt</strong> (Skor: ${st.fuel_score}/100)</div>
-            ${pk ? `<div style="margin-top:3px; color:#fde047;">⏱️ 0–144h Pik: <strong>%${Math.round(pk.peak_prob_pct)}</strong> (+${pk.peak_hour}h)</div>` : ""}
+            <div>🛰️ ICON-EU 6.5km: <strong>${iconTxt}</strong> &nbsp;|&nbsp; UKMO 10km: <strong>${ukmoTxt}</strong></div>
+            <div>🌊 SST: <strong>${st.sst_mean_c ?? "--"}°C</strong> • Δ500: <strong>${st.sst_minus_t500_c ?? "--"}°C</strong> • Jet: <strong>${st.jet300_max_kt ?? "--"} kt</strong></div>
+            ${pk ? `<div style="margin-top:2px; color:#fde047;">⏱️ 0–144h Pik: <strong>%${Math.round(pk.peak_prob_pct)}</strong> (+${pk.peak_hour}h)</div>` : ""}
           </div>
         `;
         radarSeaCards.appendChild(card);
@@ -938,10 +940,16 @@
         radarChartGrid.appendChild(col);
       });
 
+      const mh = rm.metar_matched_hour !== undefined ? rm.metar_matched_hour : 0;
+      const mCol = document.getElementById("metarModelCol");
+      if (mCol) mCol.textContent = `Model (+${mh}h)`;
+      const mTit = document.getElementById("metarTitleSpan");
+      if (mTit) mTit.textContent = `📡 Canlı Kıyı & Ada Basınç Gözlemleri (METAR vs +${mh}h Model)`;
+
       metarTableBody.innerHTML = "";
       (rm.metar_live || []).forEach((st) => {
         const tr = document.createElement("tr");
-        const sCls = st.diff_hpa <= -2.0 ? "sig-drop" : (st.diff_hpa >= 2.0 ? "sig-high" : "sig-ok");
+        const sCls = st.signal === "AB ERKEN DERİNLEŞİYOR" ? "sig-drop" : (st.signal === "UYUMLU" ? "sig-ok" : "sig-high");
         const sign = st.diff_hpa > 0 ? "+" : "";
         tr.innerHTML = `
           <td><strong>${st.name}</strong> <span style="color:var(--muted);">(${st.icao})</span></td>
