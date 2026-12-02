@@ -94,14 +94,48 @@ jobs:
           path: chunk_out_${{ matrix.chunk }}
           retention-days: 1
 
+  build-radar:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup isolated micromamba (meteo_model)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: meteo_model
+          cache-environment: true
+
+      - name: Generate Turkey & 3 Seas Tepki AB Radar (0-144h)
+        shell: bash -el {0}
+        env:
+          MPLCONFIGDIR: ${{ github.workspace }}/data/mplconfig
+        run: |
+          micromamba run -n meteo_model python generate_radar.py \
+            --max-hour 144 \
+            --step 12 \
+            --run-date "${{ needs.prep.outputs.run_date }}" \
+            --run-hour "${{ needs.prep.outputs.run_hour }}" \
+            --out-dir "radar_out"
+
+      - name: Upload AB Radar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twf-chunk-radar
+          path: radar_out
+          retention-days: 1
+
   merge:
-    needs: build-chunks
+    needs: [build-chunks, build-radar]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download all 7 chunks
+      - name: Download all 7 chunks + AB Radar
         uses: actions/download-artifact@v4
         with:
           pattern: twf-chunk-*
