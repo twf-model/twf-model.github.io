@@ -26,7 +26,7 @@ class GEMGDPSFetcher(BaseFetcher):
     label = "GEM"
 
     def _download_file(
-        self, session: requests.Session, url: str, target: Path, max_seconds: float = 20.0
+        self, session: requests.Session, url: str, target: Path, max_seconds: float = 16.0
     ) -> Path:
         if target.exists() and target.stat().st_size > 10_000:
             return target
@@ -38,13 +38,14 @@ class GEMGDPSFetcher(BaseFetcher):
                     url,
                     target,
                     max_seconds=min(float(self.timeout), max_seconds),
-                    connect_timeout=12.0,
-                    read_timeout=14.0,
+                    connect_timeout=5.0,
+                    read_timeout=10.0,
                 )
             except Exception as exc:
                 last_exc = exc
-                if attempt == 0:
+                if attempt == 0 and not isinstance(exc, requests.HTTPError):
                     continue
+                break
         raise last_exc  # type: ignore[misc]
 
     def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
@@ -94,9 +95,14 @@ class GEMGDPSFetcher(BaseFetcher):
                             pass
                     downloaded = True
                     break
-                except Exception as exc:
+                except requests.HTTPError as exc:
                     last_err = exc
-                    logger.debug("[GEM] Root %s failed: %s", root, exc)
+                    logger.debug("[GEM] Root %s HTTP error: %s", root, exc)
+                except Exception as exc:
+                    # Network/connect timeout on dd.weather.gc.ca: don't waste time retrying yesterday on same host
+                    last_err = exc
+                    logger.debug("[GEM] Root %s network error (stopping fallback): %s", root, exc)
+                    break
 
             if not downloaded:
                 raise RuntimeError(f"MSC Datamart GDPS failed for {run_tag} +{lead_hour}h: {last_err}")
