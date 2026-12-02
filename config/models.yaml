@@ -88,7 +88,7 @@ models:
     short_runs:
       6: 120
       18: 120
-    timeout_seconds: 20
+    timeout_seconds: 25
 
   gfs:
     enabled: true

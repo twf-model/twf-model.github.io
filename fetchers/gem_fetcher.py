@@ -26,18 +26,26 @@ class GEMGDPSFetcher(BaseFetcher):
     label = "GEM"
 
     def _download_file(
-        self, session: requests.Session, url: str, target: Path, max_seconds: float = 15.0
+        self, session: requests.Session, url: str, target: Path, max_seconds: float = 20.0
     ) -> Path:
         if target.exists() and target.stat().st_size > 10_000:
             return target
-        return download_file_with_deadline(
-            session,
-            url,
-            target,
-            max_seconds=min(float(self.timeout), max_seconds),
-            connect_timeout=7.0,
-            read_timeout=10.0,
-        )
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                return download_file_with_deadline(
+                    session,
+                    url,
+                    target,
+                    max_seconds=min(float(self.timeout), max_seconds),
+                    connect_timeout=12.0,
+                    read_timeout=14.0,
+                )
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0:
+                    continue
+        raise last_exc  # type: ignore[misc]
 
     def fetch(self, run_time: datetime, lead_hour: int) -> ModelFieldData:
         cache_dir = self.run_cache_dir(run_time)
