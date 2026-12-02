@@ -83,7 +83,7 @@ selected_domain: str = st.sidebar.selectbox(
 
 map_mode = st.sidebar.radio(
     "Harita Katmanı",
-    options=["Z500 + MSLP", "850 hPa Sıcaklık", "Her İkisi (Yan Yana)"],
+    options=["Z500 + MSLP", "850 hPa Sıcaklık", "500 hPa Sıcaklık", "6h Yağış & Kar", "Z500 + T850 (Yan Yana)"],
     index=0,
 )
 
@@ -247,6 +247,32 @@ elif map_mode == "850 hPa Sıcaklık":
         file_name=f"TWF_{selected_domain}_T850_{run_tag}_f{result.lead_hour:03d}.png",
         mime="image/png",
     )
+elif map_mode == "500 hPa Sıcaklık":
+    if result.t500 is not None:
+        fig = plotter.plot_t500(result, domain=selected_domain)
+        png_bytes = fig_to_png_bytes(fig)
+        st.image(png_bytes, use_container_width=True)
+        st.download_button(
+            "💾 T500 PNG İndir",
+            data=png_bytes,
+            file_name=f"TWF_{selected_domain}_T500_{run_tag}_f{result.lead_hour:03d}.png",
+            mime="image/png",
+        )
+    else:
+        st.warning("Bu vade/run için T500 verisi bulunamadı.")
+elif map_mode == "6h Yağış & Kar":
+    if result.precip6h is not None:
+        fig = plotter.plot_precip6h(result, domain=selected_domain)
+        png_bytes = fig_to_png_bytes(fig)
+        st.image(png_bytes, use_container_width=True)
+        st.download_button(
+            "💾 6h Yağış PNG İndir",
+            data=png_bytes,
+            file_name=f"TWF_{selected_domain}_PRECIP6H_{run_tag}_f{result.lead_hour:03d}.png",
+            mime="image/png",
+        )
+    else:
+        st.warning("Bu vade/run için 6 saatlik yağış verisi bulunamadı.")
 else:
     col_l, col_r = st.columns(2)
     with col_l:

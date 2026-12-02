@@ -71,6 +71,12 @@ class CommonGridRegridder:
         z500 = self._interp_2d(data.lat, data.lon, data.z500)
         mslp = self._interp_2d(data.lat, data.lon, data.mslp)
         t850 = self._interp_2d(data.lat, data.lon, data.t850)
+        t500 = self._interp_2d(data.lat, data.lon, data.t500) if data.t500 is not None else None
+        precip6h = (
+            np.clip(self._interp_2d(data.lat, data.lon, data.precip6h), 0.0, 500.0).astype(np.float32)
+            if data.precip6h is not None
+            else None
+        )
 
         return ModelFieldData(
             model_id=data.model_id,
@@ -82,5 +88,7 @@ class CommonGridRegridder:
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=precip6h,
             source_info=data.source_info,
         )

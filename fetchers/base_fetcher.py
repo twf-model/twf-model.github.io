@@ -12,7 +12,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# eccodes C library is not thread-safe on Windows; serialize all GRIB reads.
+# eccodes / netCDF4 C libraries are not thread-safe on Windows; serialize all file reads.
 ECCODES_LOCK = threading.Lock()
 
 
@@ -29,6 +29,8 @@ class ModelFieldData:
     z500: np.ndarray  # 2D (lat, lon) in dam
     mslp: np.ndarray  # 2D (lat, lon) in hPa
     t850: np.ndarray  # 2D (lat, lon) in deg C
+    t500: Optional[np.ndarray] = None  # 2D (lat, lon) in deg C
+    precip6h: Optional[np.ndarray] = None  # 2D (lat, lon) 6-hour precip in mm
     source_info: str = ""
 
 
@@ -48,10 +50,10 @@ class BaseFetcher(ABC):
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.config = model_config
         self.grid_config = grid_config or {
-            "lat_min": 22.0,
-            "lat_max": 82.0,
-            "lon_min": -70.0,
-            "lon_max": 55.0,
+            "lat_min": 5.0,
+            "lat_max": 90.0,
+            "lon_min": -180.0,
+            "lon_max": 180.0,
             "resolution": 0.25,
         }
         self.timeout = int(model_config.get("timeout_seconds", 90))
@@ -126,14 +128,23 @@ class BaseFetcher(ABC):
         if not (-60.0 <= t_med <= 50.0):
             raise ValueError(f"[{data.label}] T850 median out of deg C range: {t_med:.2f}")
 
+        if data.t500 is not None:
+            t5_med = float(np.nanmedian(data.t500))
+            if not (-80.0 <= t5_med <= 15.0):
+                logger.warning("[%s] T500 median out of range (%.2f); ignoring T500.", data.label, t5_med)
+                data.t500 = None
+
+        if data.precip6h is not None:
+            data.precip6h = np.clip(np.nan_to_num(data.precip6h, nan=0.0), 0.0, 500.0).astype(np.float32)
+
     @staticmethod
     def standardize_lat_lon(
-        lat: np.ndarray, lon: np.ndarray, *fields: np.ndarray
+        lat: np.ndarray, lon: np.ndarray, *fields: Optional[np.ndarray]
     ):
-        """Ensure lon is in [-180, 180] ascending and lat is ascending."""
+        """Ensure lon is in [-180, 180] ascending and lat is ascending (supports None fields)."""
         lat = np.asarray(lat, dtype=np.float64)
         lon = np.asarray(lon, dtype=np.float64)
-        out_fields = [np.asarray(f, dtype=np.float32) for f in fields]
+        out_fields = [None if f is None else np.asarray(f, dtype=np.float32) for f in fields]
 
         # Shift 0..360 longitudes to -180..180
         if np.nanmax(lon) > 180.0:
@@ -141,11 +152,11 @@ class BaseFetcher(ABC):
 
         lon_order = np.argsort(lon)
         lon = lon[lon_order]
-        out_fields = [f[:, lon_order] for f in out_fields]
+        out_fields = [None if f is None else f[:, lon_order] for f in out_fields]
 
         # Ensure ascending latitude
         if lat[0] > lat[-1]:
             lat = lat[::-1]
-            out_fields = [f[::-1, :] for f in out_fields]
+            out_fields = [None if f is None else f[::-1, :] for f in out_fields]
 
         return (lat, lon, *out_fields)

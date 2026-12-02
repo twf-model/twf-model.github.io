@@ -8,7 +8,12 @@ import numpy as np
 from ecmwf.opendata import Client
 
 from .base_fetcher import BaseFetcher, ModelFieldData
-from .ecmwf_ifs_fetcher import G_ACCEL, _read_ecmwf_grib_field
+from .ecmwf_ifs_fetcher import (
+    G_ACCEL,
+    _read_ecmwf_grib_field,
+    _read_ecmwf_grib_field_with_units,
+    _tp_to_mm,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,51 +42,40 @@ class ECMWFAIFSFetcher(BaseFetcher):
         sfc_file = cache_dir / f"aifs_msl_f{lead_hour:03d}.grib2"
         z500_file = cache_dir / f"aifs_z500_f{lead_hour:03d}.grib2"
         t850_file = cache_dir / f"aifs_t850_f{lead_hour:03d}.grib2"
+        t500_file = cache_dir / f"aifs_t500_f{lead_hour:03d}.grib2"
 
         client = Client(source="ecmwf", model="aifs-single", resol="0p25")
 
-        # 1. MSLP
         self._download_if_missing(
             client,
-            {
-                "date": date_str,
-                "time": run_hour,
-                "step": lead_hour,
-                "type": "fc",
-                "param": "msl",
-            },
+            {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "param": "msl"},
             sfc_file,
         )
-
-        # 2. 500 hPa geopotential (AIFS publishes 'z' in m^2/s^2)
         self._download_if_missing(
             client,
-            {
-                "date": date_str,
-                "time": run_hour,
-                "step": lead_hour,
-                "type": "fc",
-                "levtype": "pl",
-                "levelist": 500,
-                "param": "z",
-            },
+            {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "levtype": "pl", "levelist": 500, "param": "z"},
             z500_file,
         )
-
-        # 3. 850 hPa temperature
         self._download_if_missing(
             client,
-            {
-                "date": date_str,
-                "time": run_hour,
-                "step": lead_hour,
-                "type": "fc",
-                "levtype": "pl",
-                "levelist": 850,
-                "param": "t",
-            },
+            {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "levtype": "pl", "levelist": 850, "param": "t"},
             t850_file,
         )
+
+        # Optional T500
+        t500 = None
+        try:
+            self._download_if_missing(
+                client,
+                {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "levtype": "pl", "levelist": 500, "param": "t"},
+                t500_file,
+            )
+            _, _, t5_raw, _ = _read_ecmwf_grib_field(
+                t500_file, {"typeOfLevel": "isobaricInhPa", "level": 500}, ("t",)
+            )
+            t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+        except Exception as exc:
+            logger.debug("[AIFS] T500 optional fetch skipped: %s", exc)
 
         lat, lon, msl_raw, _ = _read_ecmwf_grib_field(
             sfc_file, {"typeOfLevel": "meanSea"}, ("msl", "prmsl")
@@ -93,7 +87,37 @@ class ECMWFAIFSFetcher(BaseFetcher):
             t850_file, {"typeOfLevel": "isobaricInhPa", "level": 850}, ("t",)
         )
 
-        # ECMWF 'z' -> z / 9.80665 / 10 -> dam
+        # Optional 6h accumulated precipitation
+        precip6h = None
+        if lead_hour == 0:
+            precip6h = np.zeros_like(msl_raw, dtype=np.float32)
+        elif lead_hour >= 6:
+            try:
+                tp_cur_file = cache_dir / f"aifs_tp_f{lead_hour:03d}.grib2"
+                self._download_if_missing(
+                    client,
+                    {"date": date_str, "time": run_hour, "step": lead_hour, "type": "fc", "param": "tp"},
+                    tp_cur_file,
+                )
+                _, _, tp_cur_raw, _, u_cur = _read_ecmwf_grib_field_with_units(tp_cur_file, {}, ("tp",))
+                tp_cur_mm = _tp_to_mm(tp_cur_raw, u_cur)
+
+                prev_h = lead_hour - 6
+                if prev_h == 0:
+                    precip6h = np.maximum(tp_cur_mm, 0.0).astype(np.float32)
+                else:
+                    tp_prev_file = cache_dir / f"aifs_tp_f{prev_h:03d}.grib2"
+                    self._download_if_missing(
+                        client,
+                        {"date": date_str, "time": run_hour, "step": prev_h, "type": "fc", "param": "tp"},
+                        tp_prev_file,
+                    )
+                    _, _, tp_prev_raw, _, u_prev = _read_ecmwf_grib_field_with_units(tp_prev_file, {}, ("tp",))
+                    tp_prev_mm = _tp_to_mm(tp_prev_raw, u_prev)
+                    precip6h = np.maximum(tp_cur_mm - tp_prev_mm, 0.0).astype(np.float32)
+            except Exception as exc:
+                logger.debug("[AIFS] 6h precip optional fetch skipped: %s", exc)
+
         if z_var == "z" or float(np.nanmedian(z_raw)) > 15000.0:
             z500 = z_raw / G_ACCEL / 10.0
         elif float(np.nanmedian(z_raw)) > 1000.0:
@@ -104,7 +128,9 @@ class ECMWFAIFSFetcher(BaseFetcher):
         mslp = msl_raw / 100.0 if float(np.nanmedian(msl_raw)) > 2000.0 else msl_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
+        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, precip6h
+        )
 
         return ModelFieldData(
             model_id=self.model_id,
@@ -116,5 +142,7 @@ class ECMWFAIFSFetcher(BaseFetcher):
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=precip6h,
             source_info=f"ecmwf-opendata aifs-single {date_str} {run_hour:02d}Z +{lead_hour}h",
         )

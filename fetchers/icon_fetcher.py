@@ -128,13 +128,13 @@ class ICONGlobalFetcher(BaseFetcher):
         lon2d, lat2d = np.meshgrid(target_lon, target_lat)
         query_xyz = _to_xyz(lat2d.ravel(), lon2d.ravel())
 
-        dists, local_idx = tree.query(query_xyz, k=4)
+        dists, local_idx = tree.query(query_xyz, k=4, workers=-1)
         # Inverse distance weighting (avoid division by zero)
         inv_d = 1.0 / np.maximum(dists, 1e-9)
         weights = (inv_d / inv_d.sum(axis=1, keepdims=True)).astype(np.float32)
         global_idx = orig_indices[local_idx].astype(np.int32)
 
-        np.savez_compressed(
+        np.savez(
             cache_file,
             target_lat=target_lat,
             target_lon=target_lon,
@@ -152,12 +152,14 @@ class ICONGlobalFetcher(BaseFetcher):
         pmsl_file = cache_dir / f"icon_pmsl_f{fff}.grib2"
         fi500_file = cache_dir / f"icon_fi500_f{fff}.grib2"
         t850_file = cache_dir / f"icon_t850_f{fff}.grib2"
+        t500_file = cache_dir / f"icon_t500_f{fff}.grib2"
 
         session = requests.Session()
 
         pmsl_url = f"{DWD_ICON_BASE}/{hh}/pmsl/icon_global_icosahedral_single-level_{run_str}_{fff}_PMSL.grib2.bz2"
         fi500_url = f"{DWD_ICON_BASE}/{hh}/fi/icon_global_icosahedral_pressure-level_{run_str}_{fff}_500_FI.grib2.bz2"
         t850_url = f"{DWD_ICON_BASE}/{hh}/t/icon_global_icosahedral_pressure-level_{run_str}_{fff}_850_T.grib2.bz2"
+        t500_url = f"{DWD_ICON_BASE}/{hh}/t/icon_global_icosahedral_pressure-level_{run_str}_{fff}_500_T.grib2.bz2"
 
         self._download_and_decompress(session, pmsl_url, pmsl_file)
         self._download_and_decompress(session, fi500_url, fi500_file)
@@ -172,6 +174,39 @@ class ICONGlobalFetcher(BaseFetcher):
         p_raw = _interp(_read_eccodes_1d_values(pmsl_file))
         fi_raw = _interp(_read_eccodes_1d_values(fi500_file))
         t_raw = _interp(_read_eccodes_1d_values(t850_file))
+
+        # Optional T500
+        t500 = None
+        try:
+            self._download_and_decompress(session, t500_url, t500_file)
+            t5_raw = _interp(_read_eccodes_1d_values(t500_file))
+            t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+        except Exception as exc:
+            logger.debug("[ICON] T500 optional fetch skipped: %s", exc)
+
+        # Optional 6h accumulated precip (TOT_PREC(h) - TOT_PREC(h-6))
+        precip6h = None
+        if lead_hour == 0:
+            precip6h = np.zeros(shape, dtype=np.float32)
+        elif lead_hour >= 6:
+            try:
+                tp_cur_file = cache_dir / f"icon_tp_f{fff}.grib2"
+                tp_cur_url = f"{DWD_ICON_BASE}/{hh}/tot_prec/icon_global_icosahedral_single-level_{run_str}_{fff}_TOT_PREC.grib2.bz2"
+                self._download_and_decompress(session, tp_cur_url, tp_cur_file)
+                tp_cur = _interp(_read_eccodes_1d_values(tp_cur_file))
+
+                prev_h = lead_hour - 6
+                if prev_h == 0:
+                    precip6h = np.maximum(tp_cur, 0.0).astype(np.float32)
+                else:
+                    pfff = f"{prev_h:03d}"
+                    tp_prev_file = cache_dir / f"icon_tp_f{pfff}.grib2"
+                    tp_prev_url = f"{DWD_ICON_BASE}/{hh}/tot_prec/icon_global_icosahedral_single-level_{run_str}_{pfff}_TOT_PREC.grib2.bz2"
+                    self._download_and_decompress(session, tp_prev_url, tp_prev_file)
+                    tp_prev = _interp(_read_eccodes_1d_values(tp_prev_file))
+                    precip6h = np.maximum(tp_cur - tp_prev, 0.0).astype(np.float32)
+            except Exception as exc:
+                logger.debug("[ICON] 6h precip optional fetch skipped: %s", exc)
 
         # DWD ICON FI is geopotential (m^2/s^2) -> / 9.80665 / 10 -> dam
         z500 = fi_raw / G_ACCEL / 10.0 if float(np.nanmedian(fi_raw)) > 15000.0 else fi_raw / 10.0
@@ -188,5 +223,7 @@ class ICONGlobalFetcher(BaseFetcher):
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=precip6h,
             source_info=f"DWD ICON Global {run_str}Z +{lead_hour}h",
         )

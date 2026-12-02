@@ -23,6 +23,14 @@ logger = logging.getLogger("TWF_SITE_GEN")
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
+# Smart per-domain layer plan to keep full 0-240h GitHub Actions builds fast (~22-25 min)
+DOMAIN_LAYERS: Dict[str, List[str]] = {
+    "europe": ["z500", "t850", "t500", "precip6h"],
+    "europe_lcc": ["z500", "t850", "t500"],
+    "nh": ["z500", "t850"],
+    "turkey": ["z500", "t850", "t500", "precip6h"],
+}
+
 
 def latest_synoptic_12h_run_utc(now_utc: datetime | None = None) -> datetime:
     """Pick the latest 00Z or 12Z synoptic run (published ~5.5h after cycle time)."""
@@ -43,11 +51,11 @@ def optimize_png(path: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate TWF live website maps (0-240h, 6h steps, 4 domains).")
+    parser = argparse.ArgumentParser(description="Generate TWF v2 live website maps (0-240h, 6h steps, 4 domains, 4 layers).")
     parser.add_argument("--max-hour", type=int, default=240, help="Maximum forecast lead hour (default: 240)")
     parser.add_argument("--step", type=int, default=6, help="Lead hour step (default: 6)")
-    parser.add_argument("--hours", type=str, default="", help="Optional comma-separated explicit hours (e.g. 0,6,12)")
-    parser.add_argument("--domains", type=str, default="", help="Optional comma-separated domains (default: all in styles.yaml)")
+    parser.add_argument("--hours", type=str, default="", help="Optional comma-separated explicit hours (e.g. 24,120)")
+    parser.add_argument("--domains", type=str, default="", help="Optional comma-separated domains")
     parser.add_argument("--run-date", type=str, default="", help="Optional UTC run date YYYYMMDD")
     parser.add_argument("--run-hour", type=int, default=-1, help="Optional UTC run hour (0, 6, 12, 18)")
     parser.add_argument("--out-dir", type=str, default="docs/maps", help="Output directory relative to project root")
@@ -90,11 +98,11 @@ def main() -> int:
     if out_root.exists():
         shutil.rmtree(out_root)
     for dkey in domain_keys:
-        (out_root / dkey / "z500").mkdir(parents=True, exist_ok=True)
-        (out_root / dkey / "t850").mkdir(parents=True, exist_ok=True)
+        for lyr in DOMAIN_LAYERS.get(dkey, ["z500", "t850"]):
+            (out_root / dkey / lyr).mkdir(parents=True, exist_ok=True)
 
     logger.info(
-        "Generating TWF site for Run %s UTC (%d steps: %dh -> %dh | domains: %s)",
+        "Generating TWF v2 site for Run %s UTC (%d steps: %dh -> %dh | domains: %s)",
         run_time.strftime("%Y-%m-%d %H:%M"),
         len(hours),
         hours[0],
@@ -114,20 +122,38 @@ def main() -> int:
 
             domain_imgs: Dict[str, Dict[str, str]] = {}
             for dkey in domain_keys:
-                z_path = out_root / dkey / "z500" / f"f{h:03d}.png"
-                fig1 = plotter.plot_z500_mslp(blended, output_path=z_path, show_uncertainty=False, domain=dkey)
-                plt.close(fig1)
-                optimize_png(z_path)
+                layers_for_d = DOMAIN_LAYERS.get(dkey, ["z500", "t850"])
+                d_map: Dict[str, str] = {}
 
-                t_path = out_root / dkey / "t850" / f"f{h:03d}.png"
-                fig2 = plotter.plot_t850(blended, output_path=t_path, show_uncertainty=False, domain=dkey)
-                plt.close(fig2)
-                optimize_png(t_path)
+                if "z500" in layers_for_d:
+                    p = out_root / dkey / "z500" / f"f{h:03d}.png"
+                    fig = plotter.plot_z500_mslp(blended, output_path=p, show_uncertainty=False, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["z500"] = f"maps/{dkey}/z500/f{h:03d}.png"
 
-                domain_imgs[dkey] = {
-                    "z500": f"maps/{dkey}/z500/f{h:03d}.png",
-                    "t850": f"maps/{dkey}/t850/f{h:03d}.png",
-                }
+                if "t850" in layers_for_d:
+                    p = out_root / dkey / "t850" / f"f{h:03d}.png"
+                    fig = plotter.plot_t850(blended, output_path=p, show_uncertainty=False, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["t850"] = f"maps/{dkey}/t850/f{h:03d}.png"
+
+                if "t500" in layers_for_d and blended.t500 is not None:
+                    p = out_root / dkey / "t500" / f"f{h:03d}.png"
+                    fig = plotter.plot_t500(blended, output_path=p, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["t500"] = f"maps/{dkey}/t500/f{h:03d}.png"
+
+                if "precip6h" in layers_for_d and blended.precip6h is not None:
+                    p = out_root / dkey / "precip6h" / f"f{h:03d}.png"
+                    fig = plotter.plot_precip6h(blended, output_path=p, domain=dkey)
+                    plt.close(fig)
+                    optimize_png(p)
+                    d_map["precip6h"] = f"maps/{dkey}/precip6h/f{h:03d}.png"
+
+                domain_imgs[dkey] = d_map
 
             valid_tr = run_time + timedelta(hours=h + tz_offset)
             frames_meta.append(
@@ -140,7 +166,12 @@ def main() -> int:
                     "valid_tr_time": f"{valid_tr.strftime('%H:%M')} {tz_label}",
                     "images": domain_imgs,
                     "active_models": blended.active_models,
+                    "precip_models": blended.precip_models,
                     "consensus": round(float(blended.consensus_score), 1),
+                    "domain_consensus": {
+                        k: round(float(v), 1)
+                        for k, v in (blended.domain_consensus or {}).items()
+                    },
                     "weights": {
                         k: round(v * 100.0, 1)
                         for k, v in blended.mean_effective_weights.items()
@@ -148,11 +179,13 @@ def main() -> int:
                 }
             )
             logger.info(
-                "[+%03dh] OK (%d domains) | Models: %s | Consensus: %.1f%%",
+                "[+%03dh] OK | Models(%d): %s | Precip(%d) | Consensus EU=%.1f%% TR=%.1f%%",
                 h,
-                len(domain_keys),
+                len(blended.active_models),
                 "+".join(blended.active_models),
-                blended.consensus_score,
+                len(blended.precip_models),
+                blended.domain_consensus.get("europe", blended.consensus_score),
+                blended.domain_consensus.get("turkey", blended.consensus_score),
             )
         except Exception as exc:
             logger.error("[+%03dh] Skipped due to error: %s", h, exc)
@@ -170,7 +203,11 @@ def main() -> int:
         "step_hours": args.step,
         "max_hour": frames_meta[-1]["hour"],
         "domains": [
-            {"key": k, "label": all_domains_cfg[k].get("label_tr", k)}
+            {
+                "key": k,
+                "label": all_domains_cfg[k].get("label_tr", k),
+                "layers": DOMAIN_LAYERS.get(k, ["z500", "t850"]),
+            }
             for k in domain_keys
         ],
         "frames": frames_meta,

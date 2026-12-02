@@ -9,6 +9,14 @@ import numpy as np
 
 from fetchers.base_fetcher import ModelFieldData
 
+# Lat/lon boxes for per-domain consensus score computation
+DOMAIN_CONSENSUS_BOXES: Dict[str, Tuple[float, float, float, float]] = {
+    "europe": (28.0, 72.0, -42.0, 46.0),
+    "europe_lcc": (25.0, 78.0, -60.0, 65.0),
+    "nh": (15.0, 90.0, -180.0, 180.0),
+    "turkey": (32.0, 46.0, 22.0, 46.0),
+}
+
 
 @dataclass
 class BlendedEnsembleResult:
@@ -25,10 +33,14 @@ class BlendedEnsembleResult:
     z500_std: np.ndarray
     mslp_std: np.ndarray
     t850_std: np.ndarray
-    active_models: List[str]  # short labels e.g. ["IFS", "AIFS", "GFS", "ICON"]
+    active_models: List[str]
     active_model_ids: List[str]
     skipped_model_ids: List[str]
-    consensus_score: float  # 0..100
+    consensus_score: float  # Europe default 0..100
+    t500: Optional[np.ndarray] = None  # deg C
+    precip6h: Optional[np.ndarray] = None  # 6-hour PMM precipitation in mm
+    precip_models: List[str] = field(default_factory=list)
+    domain_consensus: Dict[str, float] = field(default_factory=dict)
     mean_effective_weights: Dict[str, float] = field(default_factory=dict)
     outlier_fraction: Dict[str, float] = field(default_factory=dict)
     dynamic_weights_applied: bool = False
@@ -38,10 +50,11 @@ class BlendedEnsembleResult:
 class RegionalSuperBlender:
     """
     Smooth Gaussian 2D regional weight blending with:
-      - Lead-time adaptation (AIFS weight boost after 120h)
+      - Lead-time adaptation (AIFS, ECMWF ENS, GEFS Mean weight boost after 120h)
       - Dynamic normalization when models are missing or past their max lead time
       - Grid-point outlier suppression (> 2 * std from median -> 50% weight penalty)
-      - Inter-model consensus/confidence score (0-100%)
+      - Probability-Matched Mean (PMM) for 6-hour precipitation (preserves sharp intensities)
+      - Per-domain consensus/confidence score (0-100%)
     """
 
     def __init__(self, config: Dict[str, Any]) -> None:
@@ -50,15 +63,17 @@ class RegionalSuperBlender:
         self.blend_cfg = self.config.get("blending", {})
 
     def _lead_multiplier(self, model_id: str, lead_hour: int) -> float:
-        """Increase AIFS and GEFS Mean weights smoothly after 120h."""
+        """Increase AIFS, ECMWF ENS, and GEFS Mean weights smoothly after 120h."""
         lta = self.blend_cfg.get("lead_time_adaptation", {})
-        start_h = float(lta.get("boost_start_hour", lta.get("aifs_boost_start_hour", 120)))
-        max_h = float(lta.get("boost_max_hour", lta.get("aifs_boost_max_hour", 240)))
+        start_h = float(lta.get("boost_start_hour", 120))
+        max_h = float(lta.get("boost_max_hour", 240))
 
         if model_id == "ecmwf_aifs":
             max_mult = float(lta.get("aifs_max_multiplier", 1.45))
+        elif model_id == "ecmwf_ens":
+            max_mult = float(lta.get("ens_max_multiplier", 1.40))
         elif model_id == "gefs_mean":
-            max_mult = float(lta.get("gefs_max_multiplier", 1.35))
+            max_mult = float(lta.get("gefs_max_multiplier", 1.30))
         else:
             return 1.0
 
@@ -77,10 +92,7 @@ class RegionalSuperBlender:
         lead_hour: int,
         custom_region_weights: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> np.ndarray:
-        """
-        Compute smooth 2D normalized weight tensor of shape (M, H, W)
-        for the active models using Gaussian regional envelopes.
-        """
+        """Compute smooth 2D normalized weight tensor of shape (M, H, W)."""
         lon2d, lat2d = np.meshgrid(lon, lat)
         h, w = lat2d.shape
         m_count = len(active_model_ids)
@@ -89,7 +101,6 @@ class RegionalSuperBlender:
         regions = self.blend_cfg.get("regions", {})
         bg_strength = 0.25
 
-        # Precompute Gaussian envelope per region
         region_envelopes: List[Tuple[np.ndarray, Dict[str, float]]] = []
         envelope_sum = np.full((h, w), bg_strength, dtype=np.float64)
 
@@ -119,34 +130,24 @@ class RegionalSuperBlender:
             for g, r_w in region_envelopes:
                 w_num += g * float(r_w.get(mid, w_bg))
             w_map = w_num / envelope_sum
-
-            # Lead-time adaptation: boost AIFS and GEFS Mean after 120h
             w_map *= self._lead_multiplier(mid, lead_hour)
-
             raw_weights[idx] = np.maximum(w_map, 1e-6)
 
-        # Normalize to sum to 1.0 at every grid point
         w_sum = np.sum(raw_weights, axis=0, keepdims=True)
-        norm_weights = raw_weights / np.maximum(w_sum, 1e-12)
-        return norm_weights
+        return raw_weights / np.maximum(w_sum, 1e-12)
 
     def _blend_single_field(
         self,
         stack: np.ndarray,
         base_weights: np.ndarray,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-        """
-        Blend a single variable stack (M, H, W) with grid-point outlier suppression
-        and NaN-safe dynamic weight normalization.
-        """
+        """Blend a single variable stack (M, H, W) with outlier suppression & NaN normalization."""
         m_count = stack.shape[0]
         weights = base_weights.copy()
 
-        # Mask out NaN values in individual models
         valid_mask = np.isfinite(stack)
         weights = np.where(valid_mask, weights, 0.0)
 
-        # Compute inter-model std for spread & outlier detection
         if m_count >= 2:
             field_std = np.nanstd(stack, axis=0).astype(np.float32)
         else:
@@ -164,7 +165,6 @@ class RegionalSuperBlender:
             weights = np.where(is_outlier, weights * penalty, weights)
             outlier_frac = float(np.mean(is_outlier))
 
-        # Re-normalize weights to 1.0 at every grid point
         w_sum = np.sum(weights, axis=0, keepdims=True)
         norm_w = np.divide(weights, w_sum, out=np.zeros_like(weights), where=w_sum > 1e-12)
 
@@ -174,14 +174,70 @@ class RegionalSuperBlender:
 
         return blended, field_std, norm_w, outlier_frac
 
-    def _compute_consensus_score(
+    @staticmethod
+    def _blend_precip_pmm(
+        precip_stack: np.ndarray,
+        weights: np.ndarray,
+        lat: np.ndarray,
+        lon: np.ndarray,
+    ) -> np.ndarray:
+        """
+        Probability-Matched Mean (PMM) for 6-hour precipitation:
+          - Spatial pattern/placement comes from the regional weighted ensemble mean
+          - Intensity distribution (mm) is quantile-matched to the pooled member distribution
+            inside the Europe-Atlantic-Turkey sector so heavy rainfall isn't smeared out.
+        """
+        valid = np.isfinite(precip_stack)
+        w = np.where(valid, weights, 0.0)
+        w_sum = np.sum(w, axis=0, keepdims=True)
+        norm_w = np.divide(w, w_sum, out=np.zeros_like(w), where=w_sum > 1e-12)
+        # Suppress GRIB quantization trace noise (< 0.20 mm) before PMM so dry land stays pure white
+        clean_stack = np.where(valid & (precip_stack >= 0.20), precip_stack, 0.0)
+        p_mean = np.sum(clean_stack * norm_w, axis=0).astype(np.float32)
+
+        if precip_stack.shape[0] < 2:
+            return p_mean
+
+        # Apply PMM over the European-Atlantic-Turkey analysis sector
+        lat_m = (lat >= 20.0) & (lat <= 78.0)
+        lon_m = (lon >= -65.0) & (lon <= 60.0)
+        sub_mean = p_mean[np.ix_(lat_m, lon_m)]
+        sub_members = np.nan_to_num(clean_stack[:, lat_m, :][:, :, lon_m], nan=0.0)
+
+        flat_mean = sub_mean.ravel()
+        n = flat_mean.size
+        if n == 0 or float(np.max(flat_mean)) < 0.2:
+            return p_mean
+
+        # Pooled sorted distribution across all participating precip models, downsampled to size n
+        pooled = np.sort(sub_members.ravel())
+        m_cnt = sub_members.shape[0]
+        matched_vals = pooled[m_cnt // 2 :: m_cnt][:n]
+        if matched_vals.size < n:
+            matched_vals = np.pad(matched_vals, (0, n - matched_vals.size), mode="edge")
+
+        order = np.argsort(flat_mean)
+        pmm_flat = np.zeros(n, dtype=np.float32)
+        pmm_flat[order] = matched_vals.astype(np.float32)
+
+        # Keep very low-probability trace dry (< 0.20 mm in weighted mean stays 0)
+        pmm_flat = np.where(flat_mean >= 0.20, pmm_flat, 0.0)
+
+        out = p_mean.copy()
+        out[np.ix_(lat_m, lon_m)] = pmm_flat.reshape(sub_mean.shape)
+        return out
+
+    def _compute_box_consensus(
         self,
         z500_std: np.ndarray,
         mslp_std: np.ndarray,
         t850_std: np.ndarray,
         num_models: int,
+        lat: np.ndarray,
+        lon: np.ndarray,
+        box: Optional[Tuple[float, float, float, float]] = None,
     ) -> float:
-        """Compute 0-100% consensus/confidence score from inter-model spread."""
+        """Compute 0-100% consensus/confidence score inside a lat/lon bounding box."""
         if num_models <= 1:
             return 50.0
 
@@ -191,9 +247,22 @@ class RegionalSuperBlender:
         t_ref = float(c_cfg.get("t850_ref_std_c", 4.0))
         mw = c_cfg.get("metric_weights", {"z500": 0.45, "mslp": 0.30, "t850": 0.25})
 
-        z_ratio = float(np.nanmean(z500_std)) / max(z_ref, 1e-6)
-        p_ratio = float(np.nanmean(mslp_std)) / max(p_ref, 1e-6)
-        t_ratio = float(np.nanmean(t850_std)) / max(t_ref, 1e-6)
+        if box is not None:
+            lat0, lat1, lon0, lon1 = box
+            lat_m = (lat >= lat0) & (lat <= lat1)
+            lon_m = (lon >= lon0) & (lon <= lon1)
+            if np.any(lat_m) and np.any(lon_m):
+                z_s = z500_std[np.ix_(lat_m, lon_m)]
+                p_s = mslp_std[np.ix_(lat_m, lon_m)]
+                t_s = t850_std[np.ix_(lat_m, lon_m)]
+            else:
+                z_s, p_s, t_s = z500_std, mslp_std, t850_std
+        else:
+            z_s, p_s, t_s = z500_std, mslp_std, t850_std
+
+        z_ratio = float(np.nanmean(z_s)) / max(z_ref, 1e-6)
+        p_ratio = float(np.nanmean(p_s)) / max(p_ref, 1e-6)
+        t_ratio = float(np.nanmean(t_s)) / max(t_ref, 1e-6)
 
         combined_ratio = (
             float(mw.get("z500", 0.45)) * z_ratio
@@ -201,7 +270,6 @@ class RegionalSuperBlender:
             + float(mw.get("t850", 0.25)) * t_ratio
         )
 
-        # Smooth exponential confidence score in [0, 100]
         score = 100.0 * float(np.exp(-0.75 * combined_ratio))
         return round(float(np.clip(score, 0.0, 100.0)), 1)
 
@@ -222,9 +290,7 @@ class RegionalSuperBlender:
         lon = model_fields[0].lon
         active_ids = [m.model_id for m in model_fields]
         active_labels = [m.label for m in model_fields]
-        skipped_ids = [
-            mid for mid in (all_requested_ids or []) if mid not in active_ids
-        ]
+        skipped_ids = [mid for mid in (all_requested_ids or []) if mid not in active_ids]
 
         base_weights = self.build_spatial_weights(
             lat=lat,
@@ -242,9 +308,35 @@ class RegionalSuperBlender:
         mslp_b, mslp_std, w_p, out_p = self._blend_single_field(p_stack, base_weights)
         t850_b, t850_std, w_t, out_t = self._blend_single_field(t_stack, base_weights)
 
-        consensus = self._compute_consensus_score(
-            z500_std, mslp_std, t850_std, num_models=len(model_fields)
-        )
+        # Blend optional T500 across participating models
+        t500_b = None
+        t500_indices = [i for i, m in enumerate(model_fields) if m.t500 is not None]
+        if t500_indices:
+            t5_stack = np.stack([model_fields[i].t500 for i in t500_indices], axis=0)
+            t5_w = base_weights[t500_indices]
+            t5_w = t5_w / np.maximum(np.sum(t5_w, axis=0, keepdims=True), 1e-12)
+            t500_b, _, _, _ = self._blend_single_field(t5_stack, t5_w)
+
+        # Blend optional 6-hour precipitation via PMM across participating models
+        precip6h_b = None
+        precip_labels: List[str] = []
+        p6_indices = [i for i, m in enumerate(model_fields) if m.precip6h is not None]
+        if p6_indices:
+            p6_stack = np.stack([model_fields[i].precip6h for i in p6_indices], axis=0)
+            p6_w = base_weights[p6_indices]
+            p6_w = p6_w / np.maximum(np.sum(p6_w, axis=0, keepdims=True), 1e-12)
+            precip6h_b = self._blend_precip_pmm(p6_stack, p6_w, lat, lon)
+            precip_labels = [model_fields[i].label for i in p6_indices]
+
+        # Per-domain consensus scores
+        domain_consensus: Dict[str, float] = {}
+        for d_key, box in DOMAIN_CONSENSUS_BOXES.items():
+            domain_consensus[d_key] = self._compute_box_consensus(
+                z500_std, mslp_std, t850_std, len(model_fields), lat, lon, box=box
+            )
+
+        # Default overall consensus = Europe domain consensus
+        consensus = domain_consensus.get("europe", 50.0)
 
         mean_eff = {
             active_ids[i]: round(float(np.nanmean((w_z[i] + w_p[i] + w_t[i]) / 3.0)), 4)
@@ -260,6 +352,9 @@ class RegionalSuperBlender:
             z500=z500_b,
             mslp=mslp_b,
             t850=t850_b,
+            t500=t500_b,
+            precip6h=precip6h_b,
+            precip_models=precip_labels,
             z500_std=z500_std,
             mslp_std=mslp_std,
             t850_std=t850_std,
@@ -267,6 +362,7 @@ class RegionalSuperBlender:
             active_model_ids=active_ids,
             skipped_model_ids=skipped_ids,
             consensus_score=consensus,
+            domain_consensus=domain_consensus,
             mean_effective_weights=mean_eff,
             outlier_fraction={
                 "z500": round(out_z, 4),

@@ -35,6 +35,19 @@ models:
     step_hours: 6
     timeout_seconds: 90
 
+  ecmwf_ens:
+    enabled: true
+    label: "ENS"
+    full_name: "ECMWF ENS Mean (50 Üye)"
+    type: "ensemble_mean"
+    max_lead_hours: 360
+    runs: [0, 6, 12, 18]
+    short_runs:
+      6: 144
+      18: 144
+    step_hours: 6
+    timeout_seconds: 90
+
   ukmo_global:
     enabled: true
     label: "UKMO"
@@ -87,7 +100,7 @@ models:
     timeout_seconds: 90
 
   globo:
-    enabled: true
+    enabled: false
     label: "GLOBO"
     full_name: "CNR-ISAC GLOBO"
     type: "nwp"
@@ -98,14 +111,15 @@ models:
 
 blending:
   background_weights:
-    ecmwf_ifs: 0.22
-    ecmwf_aifs: 0.20
-    ukmo_global: 0.14
-    gefs_mean: 0.12
-    icon_global: 0.11
-    gem_gdps: 0.09
-    gfs: 0.08
-    globo: 0.04
+    ecmwf_ifs: 0.20
+    ecmwf_aifs: 0.18
+    ecmwf_ens: 0.14
+    ukmo_global: 0.12
+    gefs_mean: 0.10
+    icon_global: 0.10
+    gem_gdps: 0.08
+    gfs: 0.07
+    globo: 0.01
 
   # Gaussian smooth 2D regional weight masks (no sharp boundaries)
   regions:
@@ -117,14 +131,15 @@ blending:
       sigma_lon: 22.0
       strength: 1.0
       weights:
-        ukmo_global: 0.25
-        ecmwf_ifs: 0.24
-        ecmwf_aifs: 0.21
-        gefs_mean: 0.15
-        gem_gdps: 0.06
-        gfs: 0.05
+        ukmo_global: 0.21
+        ecmwf_ifs: 0.21
+        ecmwf_aifs: 0.19
+        ecmwf_ens: 0.15
+        gefs_mean: 0.12
+        gem_gdps: 0.05
+        gfs: 0.04
         icon_global: 0.03
-        globo: 0.01
+        globo: 0.00
 
     central_europe_turkey:
       display_name: "Orta Avrupa / Balkanlar / Türkiye"
@@ -134,14 +149,15 @@ blending:
       sigma_lon: 14.0
       strength: 1.0
       weights:
-        ecmwf_ifs: 0.24
-        icon_global: 0.21
-        ecmwf_aifs: 0.19
-        ukmo_global: 0.15
-        gefs_mean: 0.08
+        ecmwf_ifs: 0.22
+        icon_global: 0.19
+        ecmwf_aifs: 0.17
+        ecmwf_ens: 0.14
+        ukmo_global: 0.13
+        gefs_mean: 0.06
         gem_gdps: 0.05
-        gfs: 0.05
-        globo: 0.03
+        gfs: 0.04
+        globo: 0.00
 
     mediterranean:
       display_name: "Akdeniz / İtalya / Ege"
@@ -152,13 +168,14 @@ blending:
       strength: 1.0
       weights:
         ecmwf_ifs: 0.24
-        globo: 0.20
-        icon_global: 0.20
-        ukmo_global: 0.16
-        ecmwf_aifs: 0.10
-        gefs_mean: 0.04
-        gfs: 0.03
+        icon_global: 0.21
+        ukmo_global: 0.17
+        ecmwf_ens: 0.15
+        ecmwf_aifs: 0.11
+        gefs_mean: 0.05
+        gfs: 0.04
         gem_gdps: 0.03
+        globo: 0.00
 
     polar_siberia:
       display_name: "Kutup / Sibirya"
@@ -168,20 +185,22 @@ blending:
       sigma_lon: 22.0
       strength: 1.0
       weights:
-        ecmwf_aifs: 0.24
-        gem_gdps: 0.22
-        gefs_mean: 0.20
-        ecmwf_ifs: 0.19
-        gfs: 0.07
-        ukmo_global: 0.04
-        icon_global: 0.03
-        globo: 0.01
+        ecmwf_aifs: 0.21
+        ecmwf_ens: 0.19
+        gem_gdps: 0.18
+        gefs_mean: 0.17
+        ecmwf_ifs: 0.16
+        gfs: 0.05
+        ukmo_global: 0.02
+        icon_global: 0.02
+        globo: 0.00
 
   lead_time_adaptation:
     boost_start_hour: 120
     boost_max_hour: 240
     aifs_max_multiplier: 1.45
-    gefs_max_multiplier: 1.35
+    ens_max_multiplier: 1.40
+    gefs_max_multiplier: 1.30
 
   outlier_protection:
     enabled: true

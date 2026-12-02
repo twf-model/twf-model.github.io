@@ -295,6 +295,9 @@ class MeteocielPlotter:
         colors: List[str],
         show_uncertainty: bool = False,
         domain_label: str = "",
+        domain_key: str = "europe",
+        models_override: Optional[List[str]] = None,
+        tick_labels: Optional[List[str]] = None,
     ) -> None:
         valid_utc = result.run_time + timedelta(hours=result.lead_hour)
         valid_tr = valid_utc + timedelta(hours=self.tz_offset_hours)
@@ -336,11 +339,13 @@ class MeteocielPlotter:
             ],
         )
 
-        # 2. Top-right: Solid black Meteociel header box with TWF Run, active models & consensus
-        models_str = "+".join(result.active_models)
+        # 2. Top-right: Solid black Meteociel header box with TWF Run, active models & domain consensus
+        models_list = models_override if models_override else result.active_models
+        models_str = "+".join(models_list)
         dyn_tag = " [DİNAMİK]" if result.dynamic_weights_applied else ""
+        dom_cons = result.domain_consensus.get(domain_key, result.consensus_score) if result.domain_consensus else result.consensus_score
         run_line = f"Run {result.system_name} {result.run_time.hour:02d}Z - {format_tr_run(result.run_time)}{dyn_tag}"
-        meta_line = f"Modeller: {models_str}  |  Tutarlılık: %{int(round(result.consensus_score))}"
+        meta_line = f"Modeller: {models_str}  |  Tutarlılık: %{int(round(dom_cons))}"
 
         box_text = f"  {run_line}\n  {meta_line}  "
         ax_map.text(
@@ -348,7 +353,7 @@ class MeteocielPlotter:
             0.988,
             box_text,
             transform=ax_map.transAxes,
-            fontsize=9.2,
+            fontsize=9.0,
             fontweight="bold",
             color="#ffffff",
             va="top",
@@ -366,7 +371,7 @@ class MeteocielPlotter:
         # Bottom-center brand watermark inside map
         wm_text = f"{result.system_name} Super-Ensemble"
         if show_uncertainty:
-            wm_text += "  |  Noktalı Alan: Yüksek Belirsizlik"
+            wm_text += "  |  Tarama: Yüksek Belirsizlik"
         ax_map.text(
             0.5,
             0.014,
@@ -426,12 +431,13 @@ class MeteocielPlotter:
             )
             ax_strip.add_patch(rect)
 
-        for j, lvl in enumerate(levels):
+        labels_to_draw = tick_labels if tick_labels is not None else [f"{int(lvl)}" for lvl in levels]
+        for j, lbl_txt in enumerate(labels_to_draw):
             x_pos = bar_x0 + j * bin_w
             ax_strip.text(
                 x_pos,
                 bar_y0 + bar_h + 0.08,
-                f"{int(lvl)}",
+                lbl_txt,
                 fontsize=6.4,
                 fontweight="bold",
                 color="#111111",
@@ -570,6 +576,7 @@ class MeteocielPlotter:
             colors=colors,
             show_uncertainty=show_uncertainty,
             domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
         )
 
         if output_path is not None:
@@ -697,6 +704,217 @@ class MeteocielPlotter:
             colors=colors,
             show_uncertainty=show_uncertainty,
             domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
+    def plot_t500(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        domain: str = "europe",
+    ) -> plt.Figure:
+        """Render Map 3: Meteociel 500 hPa Temperature (°C) + white 8-dam Z500 contours."""
+        if result.t500 is None:
+            raise ValueError("T500 field is not available in BlendedEnsembleResult.")
+
+        cfg = self.styles["t500"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
+
+        cmap = ListedColormap(colors)
+        cmap.set_under(cfg.get("under_color", colors[0]))
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
+        sub_lat, sub_lon, t500_sub, z500_sub = self._slice_for_domain(
+            domain, result.lat, result.lon, result.t500, result.z500
+        )
+        is_cyclic = domain == "nh"
+        smooth_mode = ("nearest", "wrap") if is_cyclic else "nearest"
+        t500_smooth = gaussian_filter(np.nan_to_num(t500_sub, nan=-20.0), sigma=0.7, mode=smooth_mode)
+        z500_smooth = gaussian_filter(np.nan_to_num(z500_sub, nan=552.0), sigma=1.0, mode=smooth_mode)
+
+        if is_cyclic:
+            t500_smooth, plot_lon = add_cyclic_point(t500_smooth, coord=sub_lon)
+            z500_smooth, _ = add_cyclic_point(z500_smooth, coord=sub_lon)
+        else:
+            plot_lon = sub_lon
+        lon2d, lat2d = np.meshgrid(plot_lon, sub_lat)
+
+        ax_map.contourf(
+            lon2d,
+            lat2d,
+            t500_smooth,
+            levels=levels,
+            cmap=cmap,
+            norm=norm,
+            extend="both",
+            transform=ccrs.PlateCarree(),
+            zorder=2,
+        )
+
+        # Coastlines and borders
+        ax_map.add_feature(self._coastlines, linewidth=float(dcfg.get("coastline_linewidth", 0.9)), zorder=5)
+        ax_map.add_feature(self._borders, linewidth=float(dcfg.get("border_linewidth", 0.65)), zorder=5)
+
+        # Thin solid black isotherms every 4°C + thick -30°C line
+        hi_t = float(cfg.get("highlight_temp", -30.0))
+        iso_levels = [lvl for lvl in range(-54, 4, 4) if float(lvl) != hi_t]
+        cs_thin = ax_map.contour(
+            lon2d,
+            lat2d,
+            t500_smooth,
+            levels=iso_levels,
+            colors="#111111",
+            linewidths=0.6,
+            linestyles="solid",
+            transform=ccrs.PlateCarree(),
+            zorder=6,
+        )
+        cs_hi = ax_map.contour(
+            lon2d,
+            lat2d,
+            t500_smooth,
+            levels=[hi_t],
+            colors="#000000",
+            linewidths=2.2,
+            linestyles="solid",
+            transform=ccrs.PlateCarree(),
+            zorder=7,
+        )
+
+        # Thick white Z500 contours every 8 dam (exact Meteociel T500 style)
+        z_step = int(cfg.get("z500_interval", 8))
+        z_levels = np.arange(480, 616, z_step)
+        cs_z = ax_map.contour(
+            lon2d,
+            lat2d,
+            z500_smooth,
+            levels=z_levels,
+            colors="#ffffff",
+            linewidths=float(cfg.get("z500_linewidth", 2.0)),
+            transform=ccrs.PlateCarree(),
+            zorder=9,
+        )
+
+        min_d = float(dcfg.get("label_min_dist_m", 520_000.0))
+        self._draw_meteociel_contour_labels(
+            ax_map, cs_z, proj=proj, extent_m=extent_m, min_dist_m=min_d * 1.1, per_segment_max=2, fontsize=8.6, stroke_width=2.6, zorder=13
+        )
+        self._draw_meteociel_contour_labels(
+            ax_map, cs_hi, proj=proj, extent_m=extent_m, min_dist_m=min_d * 1.1, per_segment_max=2, fontsize=8.4, stroke_width=2.4, zorder=12
+        )
+        self._draw_meteociel_contour_labels(
+            ax_map, cs_thin, proj=proj, extent_m=extent_m, min_dist_m=min_d * 1.25, per_segment_max=2, fontsize=7.8, stroke_width=2.1, zorder=11
+        )
+
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "500 hPa Sıcaklık & Z500"),
+            levels=levels,
+            colors=colors,
+            domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
+        )
+
+        if output_path is not None:
+            out = Path(output_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=self.dpi)
+
+        return fig
+
+    def plot_precip6h(
+        self,
+        result: BlendedEnsembleResult,
+        output_path: Optional[Path | str] = None,
+        domain: str = "europe",
+    ) -> plt.Figure:
+        """Render Map 4: Meteociel 6-hour PMM Precipitation (mm) + white diagonal snow risk hatching."""
+        if result.precip6h is None:
+            raise ValueError("6h precipitation field is not available in BlendedEnsembleResult.")
+
+        cfg = self.styles["precip6h"]
+        levels = [float(x) for x in cfg["levels"]]
+        colors = list(cfg["colors"])
+        proj, extent_m, dcfg = self._get_domain_spec(domain)
+
+        cmap = ListedColormap(colors)
+        cmap.set_over(cfg.get("over_color", colors[-1]))
+        norm = BoundaryNorm(levels, ncolors=cmap.N, clip=False)
+
+        fig, ax_map, ax_strip = self._create_figure_layout(proj, extent_m, dcfg)
+        ax_map.set_facecolor("#ffffff")
+
+        sub_lat, sub_lon, p6_sub, t850_sub = self._slice_for_domain(
+            domain, result.lat, result.lon, result.precip6h, result.t850
+        )
+        lon2d, lat2d = np.meshgrid(sub_lon, sub_lat)
+
+        p6_clean = np.maximum(np.nan_to_num(p6_sub, nan=0.0), 0.0)
+        # Mask dry pixels (< levels[0]) and use pcolormesh (immune to Stereographic contourf inversion & 5x faster)
+        p6_masked = np.ma.masked_less(p6_clean, levels[0])
+        if np.ma.count(p6_masked) > 0:
+            ax_map.pcolormesh(
+                lon2d,
+                lat2d,
+                p6_masked,
+                cmap=cmap,
+                norm=norm,
+                shading="auto",
+                transform=ccrs.PlateCarree(),
+                zorder=2,
+            )
+
+            # White diagonal snow risk hatching (risque de neige) where T850 <= -4.5 C & precip >= 0.2 mm
+            snow_t = float(cfg.get("snow_t850_threshold_c", -4.5))
+            snow_p = float(cfg.get("snow_precip_min_mm", 0.2))
+            snow_mask = (p6_clean >= snow_p) & (t850_sub <= snow_t)
+            if np.any(snow_mask):
+                snow_f = gaussian_filter(snow_mask.astype(np.float32), sigma=0.7)
+                if float(np.max(snow_f)) >= 0.45:
+                    # Use plt.rcParams temporarily or hatch edgecolor white
+                    with plt.rc_context({"hatch.color": "#ffffff", "hatch.linewidth": 1.1}):
+                        ax_map.contourf(
+                            lon2d,
+                            lat2d,
+                            snow_f,
+                            levels=[0.45, 1.5],
+                            colors="none",
+                            hatches=["////"],
+                            transform=ccrs.PlateCarree(),
+                            zorder=4,
+                        )
+
+        # Crisp black coastlines and country borders on top
+        ax_map.add_feature(self._coastlines, linewidth=float(dcfg.get("coastline_linewidth", 0.9)), zorder=6)
+        ax_map.add_feature(self._borders, linewidth=float(dcfg.get("border_linewidth", 0.65)), zorder=6)
+
+        # Format colorbar tick labels cleanly (0.1, 0.2, 0.5, 1, 2, 5, ...)
+        bar_colors = ["#ffffff"] + colors
+        tick_lbls = ["0"] + [f"{v:g}" for v in levels]
+        self._draw_overlays(
+            ax_map=ax_map,
+            ax_strip=ax_strip,
+            result=result,
+            map_title=cfg.get("title_tr", "6 Saatlik Yağış (mm) & Kar"),
+            levels=[0.0] + levels,
+            colors=bar_colors,
+            domain_label=dcfg.get("label_tr", ""),
+            domain_key=domain,
+            models_override=result.precip_models if result.precip_models else None,
+            tick_labels=tick_lbls,
         )
 
         if output_path is not None:

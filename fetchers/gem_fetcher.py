@@ -44,8 +44,17 @@ class GEMGDPSFetcher(BaseFetcher):
         z500_file = cache_dir / f"gem_z500_f{fff}.grib2"
         mslp_file = cache_dir / f"gem_mslp_f{fff}.grib2"
         t850_file = cache_dir / f"gem_t850_f{fff}.grib2"
+        t500_file = cache_dir / f"gem_t500_f{fff}.grib2"
+        p6h_file = cache_dir / f"gem_p6h_f{fff}.grib2"
 
-        if not (z500_file.exists() and mslp_file.exists() and t850_file.exists()):
+        need_download = not (
+            z500_file.exists()
+            and mslp_file.exists()
+            and t850_file.exists()
+            and t500_file.exists()
+            and (lead_hour < 6 or p6h_file.exists())
+        )
+        if need_download:
             session = requests.Session()
             last_err: Optional[Exception] = None
             downloaded = False
@@ -53,6 +62,8 @@ class GEMGDPSFetcher(BaseFetcher):
             z_name = f"{run_tag}_MSC_GDPS_GeopotentialHeight_IsbL-0500_LatLon0.15_PT{fff}H.grib2"
             p_name = f"{run_tag}_MSC_GDPS_Pressure_MSL_LatLon0.15_PT{fff}H.grib2"
             t_name = f"{run_tag}_MSC_GDPS_AirTemp_IsbL-0850_LatLon0.15_PT{fff}H.grib2"
+            t5_name = f"{run_tag}_MSC_GDPS_AirTemp_IsbL-0500_LatLon0.15_PT{fff}H.grib2"
+            p6_name = f"{run_tag}_MSC_GDPS_Precip-Accum6h_Sfc_LatLon0.15_PT{fff}H.grib2"
 
             for root in MSC_DAY_ROOTS:
                 base_dir = f"{root}/{hh}/{fff}"
@@ -60,6 +71,15 @@ class GEMGDPSFetcher(BaseFetcher):
                     self._download_file(session, f"{base_dir}/{z_name}", z500_file)
                     self._download_file(session, f"{base_dir}/{p_name}", mslp_file)
                     self._download_file(session, f"{base_dir}/{t_name}", t850_file)
+                    try:
+                        self._download_file(session, f"{base_dir}/{t5_name}", t500_file)
+                    except Exception:
+                        pass
+                    if lead_hour >= 6:
+                        try:
+                            self._download_file(session, f"{base_dir}/{p6_name}", p6h_file)
+                        except Exception:
+                            pass
                     downloaded = True
                     break
                 except Exception as exc:
@@ -73,13 +93,33 @@ class GEMGDPSFetcher(BaseFetcher):
         _, _, p_raw = _read_gfs_single_grib(mslp_file, ("prmsl", "msl"))
         _, _, t_raw = _read_gfs_single_grib(t850_file, ("t",))
 
+        t500 = None
+        if t500_file.exists():
+            try:
+                _, _, t5_raw = _read_gfs_single_grib(t500_file, ("t",))
+                t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+            except Exception as exc:
+                logger.debug("[GEM] T500 read skipped: %s", exc)
+
+        precip6h = None
+        if lead_hour == 0:
+            precip6h = np.zeros_like(p_raw, dtype=np.float32)
+        elif p6h_file.exists():
+            try:
+                _, _, p6_raw = _read_gfs_single_grib(p6h_file, ("tp", "apcp"))
+                precip6h = np.maximum(p6_raw, 0.0).astype(np.float32)
+            except Exception as exc:
+                logger.debug("[GEM] Precip-Accum6h read skipped: %s", exc)
+
         z500 = z_raw / 9.80665 / 10.0 if float(np.nanmedian(z_raw)) > 15000.0 else (
             z_raw / 10.0 if float(np.nanmedian(z_raw)) > 1000.0 else z_raw
         )
         mslp = p_raw / 100.0 if float(np.nanmedian(p_raw)) > 2000.0 else p_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
+        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, precip6h
+        )
 
         return ModelFieldData(
             model_id=self.model_id,
@@ -91,5 +131,7 @@ class GEMGDPSFetcher(BaseFetcher):
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=precip6h,
             source_info=f"CMC GEM/GDPS 15km {run_tag} +{lead_hour}h",
         )

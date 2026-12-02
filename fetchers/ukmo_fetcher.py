@@ -108,6 +108,12 @@ class UKMOGlobalFetcher(BaseFetcher):
         lat, lon, z_raw = _extract_ukmo_2d(z500_file, target_pressure_hpa=500.0)
         _, _, p_raw = _extract_ukmo_2d(mslp_file, target_pressure_hpa=None)
         _, _, t_raw = _extract_ukmo_2d(t850_file, target_pressure_hpa=850.0)
+        t500 = None
+        try:
+            _, _, t5_raw = _extract_ukmo_2d(t850_file, target_pressure_hpa=500.0)
+            t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+        except Exception as exc:
+            logger.debug("[UKMO] T500 extraction skipped: %s", exc)
 
         # Units: geopotential_height (m) -> /10 -> dam; MSLP (Pa) -> /100 -> hPa; T (K) -> -273.15 -> C
         z500 = z_raw / 9.80665 / 10.0 if float(np.nanmedian(z_raw)) > 15000.0 else (
@@ -116,7 +122,7 @@ class UKMOGlobalFetcher(BaseFetcher):
         mslp = p_raw / 100.0 if float(np.nanmedian(p_raw)) > 2000.0 else p_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
+        lat, lon, z500, mslp, t850, t500 = self.standardize_lat_lon(lat, lon, z500, mslp, t850, t500)
 
         # Subset to buffered target domain for fast regridding
         buf = 2.0
@@ -134,6 +140,8 @@ class UKMOGlobalFetcher(BaseFetcher):
         z500 = z500[np.ix_(lat_mask, lon_mask)]
         mslp = mslp[np.ix_(lat_mask, lon_mask)]
         t850 = t850[np.ix_(lat_mask, lon_mask)]
+        if t500 is not None:
+            t500 = t500[np.ix_(lat_mask, lon_mask)]
 
         return ModelFieldData(
             model_id=self.model_id,
@@ -145,5 +153,7 @@ class UKMOGlobalFetcher(BaseFetcher):
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=None,
             source_info=f"UKMO Global 10km S3 {run_iso} +{lead_hour}h",
         )

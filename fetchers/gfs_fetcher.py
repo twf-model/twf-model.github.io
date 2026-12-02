@@ -25,8 +25,10 @@ REQUIRED_RECORDS = {
 }
 
 
-def _parse_gfs_idx(idx_text: str) -> Dict[str, Tuple[int, Optional[int]]]:
-    """Parse a GFS .idx file and return byte ranges for required variables."""
+def _parse_gfs_idx(
+    idx_text: str, lead_hour: Optional[int] = None
+) -> Dict[str, Tuple[int, Optional[int]]]:
+    """Parse a GFS/GEFS .idx file and return byte ranges for core + optional T500 & 6h APCP."""
     lines = [ln.strip() for ln in idx_text.splitlines() if ln.strip()]
     offsets: List[Tuple[int, str]] = []
     for ln in lines:
@@ -39,12 +41,18 @@ def _parse_gfs_idx(idx_text: str) -> Dict[str, Tuple[int, Optional[int]]]:
             continue
         offsets.append((byte_start, ln))
 
+    apcp_pattern = f":APCP:surface:{lead_hour - 6}-{lead_hour} hour acc fcst:" if (lead_hour is not None and lead_hour >= 6) else None
+
     ranges: Dict[str, Tuple[int, Optional[int]]] = {}
     for i, (start_b, ln) in enumerate(offsets):
         end_b = offsets[i + 1][0] - 1 if i + 1 < len(offsets) else None
         for key, pattern in REQUIRED_RECORDS.items():
             if pattern in ln and key not in ranges:
                 ranges[key] = (start_b, end_b)
+        if ":TMP:500 mb:" in ln and "t500" not in ranges:
+            ranges["t500"] = (start_b, end_b)
+        if apcp_pattern and apcp_pattern in ln and "apcp6h" not in ranges:
+            ranges["apcp6h"] = (start_b, end_b)
 
     return ranges
 
@@ -60,7 +68,6 @@ def _read_gfs_single_grib(grib_path: Path, candidate_vars: Tuple[str, ...]) -> T
                         lon = ds["longitude"].values.copy()
                         vals = np.squeeze(ds[v].values).astype(np.float32).copy()
                         return lat, lon, vals
-                # If only one data var in subset file, use it
                 if len(ds.data_vars) == 1:
                     v = next(iter(ds.data_vars))
                     lat = ds["latitude"].values.copy()
@@ -85,7 +92,7 @@ class GFSFetcher(BaseFetcher):
         byte_range: Tuple[int, Optional[int]],
         target: Path,
     ) -> Path:
-        if target.exists() and target.stat().st_size > 10_000:
+        if target.exists() and target.stat().st_size > 2_000:
             return target
         start_b, end_b = byte_range
         range_hdr = f"bytes={start_b}-{end_b}" if end_b is not None else f"bytes={start_b}-"
@@ -105,8 +112,17 @@ class GFSFetcher(BaseFetcher):
         z500_file = cache_dir / f"gfs_z500_f{fff}.grib2"
         mslp_file = cache_dir / f"gfs_mslp_f{fff}.grib2"
         t850_file = cache_dir / f"gfs_t850_f{fff}.grib2"
+        t500_file = cache_dir / f"gfs_t500_f{fff}.grib2"
+        apcp_file = cache_dir / f"gfs_apcp6h_f{fff}.grib2"
 
-        if not (z500_file.exists() and mslp_file.exists() and t850_file.exists()):
+        need_download = not (
+            z500_file.exists()
+            and mslp_file.exists()
+            and t850_file.exists()
+            and t500_file.exists()
+            and (lead_hour < 6 or apcp_file.exists())
+        )
+        if need_download:
             rel_path = f"gfs.{date_str}/{hh}/atmos/gfs.t{hh}z.pgrb2.0p25.f{fff}"
             session = requests.Session()
             last_err: Optional[Exception] = None
@@ -118,7 +134,7 @@ class GFSFetcher(BaseFetcher):
                 try:
                     idx_resp = session.get(idx_url, timeout=self.timeout)
                     idx_resp.raise_for_status()
-                    ranges = _parse_gfs_idx(idx_resp.text)
+                    ranges = _parse_gfs_idx(idx_resp.text, lead_hour=lead_hour)
                     missing = [k for k in REQUIRED_RECORDS if k not in ranges]
                     if missing:
                         raise ValueError(f"Missing records in GFS idx: {missing}")
@@ -126,6 +142,10 @@ class GFSFetcher(BaseFetcher):
                     self._download_record(session, grib_url, ranges["z500"], z500_file)
                     self._download_record(session, grib_url, ranges["mslp"], mslp_file)
                     self._download_record(session, grib_url, ranges["t850"], t850_file)
+                    if "t500" in ranges:
+                        self._download_record(session, grib_url, ranges["t500"], t500_file)
+                    if "apcp6h" in ranges:
+                        self._download_record(session, grib_url, ranges["apcp6h"], apcp_file)
                     downloaded = True
                     break
                 except Exception as exc:
@@ -139,12 +159,31 @@ class GFSFetcher(BaseFetcher):
         _, _, p_raw = _read_gfs_single_grib(mslp_file, ("prmsl", "msl"))
         _, _, t_raw = _read_gfs_single_grib(t850_file, ("t",))
 
-        # GFS HGT is in gpm -> / 10 -> dam
+        t500 = None
+        if t500_file.exists():
+            try:
+                _, _, t5_raw = _read_gfs_single_grib(t500_file, ("t",))
+                t500 = t5_raw - 273.15 if float(np.nanmedian(t5_raw)) > 100.0 else t5_raw
+            except Exception as exc:
+                logger.debug("[GFS] T500 read skipped: %s", exc)
+
+        precip6h = None
+        if lead_hour == 0:
+            precip6h = np.zeros_like(p_raw, dtype=np.float32)
+        elif apcp_file.exists():
+            try:
+                _, _, ap_raw = _read_gfs_single_grib(apcp_file, ("tp", "apcp"))
+                precip6h = np.maximum(ap_raw, 0.0).astype(np.float32)
+            except Exception as exc:
+                logger.debug("[GFS] APCP read skipped: %s", exc)
+
         z500 = z_raw / 10.0 if float(np.nanmedian(z_raw)) > 1000.0 else z_raw
         mslp = p_raw / 100.0 if float(np.nanmedian(p_raw)) > 2000.0 else p_raw
         t850 = t_raw - 273.15 if float(np.nanmedian(t_raw)) > 100.0 else t_raw
 
-        lat, lon, z500, mslp, t850 = self.standardize_lat_lon(lat, lon, z500, mslp, t850)
+        lat, lon, z500, mslp, t850, t500, precip6h = self.standardize_lat_lon(
+            lat, lon, z500, mslp, t850, t500, precip6h
+        )
 
         return ModelFieldData(
             model_id=self.model_id,
@@ -156,5 +195,7 @@ class GFSFetcher(BaseFetcher):
             z500=z500,
             mslp=mslp,
             t850=t850,
+            t500=t500,
+            precip6h=precip6h,
             source_info=f"NOAA GFS 0.25 {date_str} {hh}Z +{lead_hour}h",
         )
